@@ -1,15 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Check, TriangleAlert } from "lucide-react"
-import { useState, type CSSProperties, type ReactNode } from "react"
+import type { CSSProperties, ReactNode } from "react"
 import { useAuth } from "@/api/auth"
-import { ApiError, unwrap } from "@/api/client"
+import { unwrap } from "@/api/client"
 import { keys } from "@/api/keys"
 import { useOnline } from "@/api/online"
 import { LoadError } from "@/components/EmptyState"
+import { ProfileForm } from "@/components/profile/ProfileForm"
 import { toast } from "@/components/Toast"
 import { Button } from "@/components/ui/button"
-import { Textarea } from "@/components/ui/textarea"
-import { KINDS, kindOf } from "@/lib/kinds"
 import { step } from "@/lib/motion"
 
 // A plain list: big bold headings split the sections; no boxes.
@@ -82,29 +81,8 @@ export function Settings() {
     },
     onError: () => toast("Couldn't rescore. Try again.", "alert"),
   })
-  const profileText = useQuery({ queryKey: keys.profileText, queryFn: () => unwrap(client.GET("/api/profile/text")) })
-  // The user's unsaved text, if any. While it's undefined the box shows the engine's text, so a
-  // `profile_changed` refetch replaces it; once the user types, their text stays until saved.
-  const [edit, setEdit] = useState<string>()
-  const [saveError, setSaveError] = useState<string>()
-  const save = useMutation({
-    mutationFn: (text: string) => unwrap(client.PUT("/api/profile/text", { body: { text } })),
-    onSuccess: ({ text }) => {
-      queryClient.setQueryData(keys.profileText, { text })
-      setEdit(undefined)
-      setSaveError(undefined)
-      toast("Saved. Rankings update within 30 seconds.")
-    },
-    onError: (error) => {
-      const tooBig = error instanceof ApiError && error.status === 413
-      setSaveError(tooBig ? "profile.toml can be at most 64 KB." : (error instanceof ApiError && error.message) || "Couldn't save. Try again.")
-    },
-  })
-  const saved = profileText.data?.text
-  const dirty = edit !== undefined && edit !== saved
   if (!data) return isError ? <LoadError retry={refetch} /> : null
   const { gmail, anthropic, telegram } = data.connections
-  const { profile } = data
 
   return (
     <div className="h-full overflow-y-auto px-8 py-7">
@@ -134,30 +112,15 @@ export function Settings() {
 
         <section className={section}>
           <h2 className={heading} style={step(5)}>Profile</h2>
-          <dl style={step(6)} className="arrive grid grid-cols-[9rem_1fr] gap-x-4 gap-y-1.5 text-sm">
-            <dt className="text-mist-2">Level</dt><dd className="text-mist">{profile.level}</dd>
-            <dt className="text-mist-2">Interests</dt><dd className="text-mist">{profile.interests.join(", ")}</dd>
-            <dt className="text-mist-2">Open to</dt><dd className="text-mist">{profile.open_to.map((k) => KINDS[kindOf(k)].label).join(", ")}</dd>
-            <dt className="text-mist-2">Home</dt><dd className="text-mist">{profile.home}</dd>
-            <dt className="text-mist-2">Remote</dt><dd className="text-mist">{profile.remote_ok}</dd>
-          </dl>
+          <div style={step(6)} className="arrive">
+            <ProfileForm />
+          </div>
           <div style={step(7)} className="arrive mt-3 flex items-center justify-between gap-4 border-t border-line pt-3">
             <span className="flex min-w-0 items-center gap-2">
               <Copyable text={data.profile_path} />
             </span>
             <Button size="sm" variant="outline" disabled={rescore.isPending || !online} onClick={() => rescore.mutate()}>Rescore</Button>
           </div>
-          {saved === undefined ? (profileText.isError && <p className="arrive pt-3 text-xs text-alert">Couldn't load profile.toml.</p>) : (
-            <div style={step(8)} className="arrive flex flex-col gap-2 pt-3">
-              <label htmlFor="profile-toml" className="text-sm text-mist-2">profile.toml</label>
-              <Textarea id="profile-toml" className="min-h-48 font-mono text-xs text-mist" spellCheck={false}
-                        value={edit ?? saved}
-                        onChange={(e) => { setEdit(e.target.value === saved ? undefined : e.target.value); setSaveError(undefined) }} />
-              {saveError && <p role="alert" className="text-xs break-words text-alert">{saveError}</p>}
-              <Button size="sm" className="self-end" disabled={!dirty || save.isPending || !online}
-                      onClick={() => save.mutate(edit!)}>Save</Button>
-            </div>
-          )}
           <p className="arrive pt-1 text-xs text-mist-2" style={step(8)}>Saved changes re-rank everything within 30 seconds.</p>
         </section>
       </div>

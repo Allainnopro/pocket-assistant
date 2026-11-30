@@ -19,12 +19,13 @@ from .errors import ConfigError
 from .models import OPPORTUNITY_KINDS
 from .textnorm import fold
 
-REMOTE_SCOPES = ("anywhere", "vietnam", "no")
+REMOTE_SCOPES = ("anywhere", "home_countries", "no")
+AREAS = ("city", "region", "country")
 MAX_WEIGHT = 100
 # Allowed keys per section; [boost], [penalize] and [aliases] take any keyword.
 KEYS = {
-    "me": {"level", "interests", "open_to"},
-    "location": {"home", "outside_home", "remote_ok"},
+    "me": {"level", "levels", "interests", "open_to"},
+    "location": {"home", "homes", "outside_home", "remote_ok"},
     "filter": {"drop_sender_domains", "drop_subject_patterns", "drop_promotions"},
     "boost": None,
     "penalize": None,
@@ -33,13 +34,21 @@ KEYS = {
 
 
 @dataclass(frozen=True)
+class Home:
+    name: str      # keyword, e.g. "HCMC" (spellings in aliases)
+    country: str   # ISO 3166 alpha-2 ("VN"), or "" when unknown (converted old files)
+    weight: int    # 0..MAX_WEIGHT, counted when an item is AT this home
+    area: str = "city"  # how wide "at home" is: AREAS
+
+
+@dataclass(frozen=True)
 class Profile:
     interests: tuple[str, ...]       # phrases for the model's relevance judgement
     open_to: tuple[str, ...]         # kinds worth showing (OPPORTUNITY_KINDS)
-    level: str                       # "student", "intern", "fresher", ...
-    home: str                        # home city keyword, e.g. "HCMC" (spellings in aliases)
+    levels: tuple[str, ...]          # "student", "intern", "fresher", ... (at least one)
+    homes: tuple[Home, ...]
     outside_home: int                # weight (<= 0) for work outside home, incl. remote you can't take
-    remote_ok: str                   # "anywhere" | "vietnam" | "no"
+    remote_ok: str                   # "anywhere" | "home_countries" | "no"
     boost: dict[str, int]            # keyword -> weight > 0
     penalize: dict[str, int]         # keyword -> weight < 0
     aliases: dict[str, tuple[str, ...]]  # keyword -> other spellings (incl. Vietnamese)
@@ -50,6 +59,10 @@ class Profile:
     def spellings(self, keyword: str) -> tuple[str, ...]:
         """The keyword itself plus its aliases, for matching."""
         return (keyword, *self.aliases.get(keyword, ()))
+
+    @property
+    def home_names(self) -> tuple[str, ...]:
+        return tuple(h.name for h in self.homes)
 
 
 def load_profile(path: str | Path) -> Profile:
@@ -80,19 +93,28 @@ def load_profile(path: str | Path) -> Profile:
         raise ConfigError(f"[me] open_to has unknown kinds {bad_kinds}; choose from {list(OPPORTUNITY_KINDS)}")
 
     remote_ok = _str(location.get("remote_ok", "anywhere"), "[location] remote_ok")
+    old_country = ""
+    if remote_ok == "vietnam" and "home" in location:  # old files: "vietnam" meant the home's country
+        remote_ok, old_country = "home_countries", "VN"
     if remote_ok not in REMOTE_SCOPES:
-        raise ConfigError(f'[location] remote_ok must be one of {list(REMOTE_SCOPES)}, not "{remote_ok}"')
+        hint = ' ("vietnam" is only read together with the old home = "..." key)' if remote_ok == "vietnam" else ""
+        raise ConfigError(f'[location] remote_ok must be one of {list(REMOTE_SCOPES)}, not "{remote_ok}"{hint}')
     outside_home = location.get("outside_home", 0)
     if not isinstance(outside_home, int) or isinstance(outside_home, bool) or not -MAX_WEIGHT <= outside_home <= 0:
         raise ConfigError(f"[location] outside_home must be a whole number between -{MAX_WEIGHT} and 0, e.g. -30")
-    home = _str(location.get("home", ""), "[location] home")
+    levels = _levels(me)
+    homes = _homes(location, boost, old_country)
+    clash = {fold(h.name) for h in homes} & {fold(k) for k in (*boost, *penalize)}
+    if clash:
+        raise ConfigError(f"{sorted(clash)} are homes and also in [boost] or [penalize]; "
+                          "a home's weight goes in its [[location.homes]] table")
 
     aliases = {k: _str_list(v, f'[aliases] "{k}"', '["Sài Gòn", "TP.HCM"]')
                for k, v in raw.get("aliases", {}).items()}
-    known = set(boost) | set(penalize) | ({home} if home else set())
+    known = set(boost) | set(penalize) | {h.name for h in homes}
     stray = [k for k in aliases if k not in known]
     if stray:
-        raise ConfigError(f"[aliases] {stray} match no keyword in [boost], [penalize] or [location] home")
+        raise ConfigError(f"[aliases] {stray} match no keyword in [boost], [penalize] or a home")
 
     drop_promotions = filt.get("drop_promotions", False)
     if not isinstance(drop_promotions, bool):
@@ -105,8 +127,8 @@ def load_profile(path: str | Path) -> Profile:
     return Profile(
         interests=_str_list(me.get("interests", []), "[me] interests", '["machine learning", "LLM apps"]'),
         open_to=open_to,
-        level=_str(me.get("level", "student"), "[me] level"),
-        home=home,
+        levels=levels,
+        homes=homes,
         outside_home=outside_home,
         remote_ok=remote_ok,
         boost=boost,
@@ -116,6 +138,53 @@ def load_profile(path: str | Path) -> Profile:
         drop_subject_patterns=patterns,
         drop_promotions=drop_promotions,
     )
+
+
+def _levels(me: dict) -> tuple[str, ...]:
+    if "level" in me and "levels" in me:
+        raise ConfigError('[me] has both level and levels; keep only levels = ["student"]')
+    if "levels" in me:
+        levels = _str_list(me["levels"], "[me] levels", '["student", "intern"]')
+    else:
+        levels = (_str(me.get("level", "student"), "[me] level"),)
+    if not levels:
+        raise ConfigError('[me] levels is empty; write at least one, e.g. levels = ["student"]')
+    return levels
+
+
+def _homes(location: dict, boost: dict[str, int], old_country: str) -> tuple[Home, ...]:
+    """The new [[location.homes]] tables, or the old home = "..." converted (its
+    weight moves out of [boost], which is why boost is popped here)."""
+    if "home" in location and "homes" in location:
+        raise ConfigError("[location] has both home and homes; keep only the [[location.homes]] tables")
+    if "home" in location:
+        name = _str(location["home"], "[location] home")
+        return (Home(name, old_country, boost.pop(name, 0)),) if name else ()
+    tables = location.get("homes", [])
+    if not isinstance(tables, list) or not all(isinstance(t, dict) for t in tables):
+        raise ConfigError("[location] homes must be [[location.homes]] tables, each with name, country, weight, area")
+    homes, seen = [], set()
+    for table in tables:
+        extra = set(table) - {"name", "country", "weight", "area"}
+        if extra:
+            raise ConfigError(f"[[location.homes]] has unknown key(s) {sorted(extra)}; expected name, country, weight, area")
+        name = _str(table.get("name", ""), "[[location.homes]] name")
+        if not name:
+            raise ConfigError('[[location.homes]] needs a name, e.g. name = "HCMC"')
+        if fold(name) in seen:
+            raise ConfigError(f'[[location.homes]] "{name}" is listed twice; keep one')
+        seen.add(fold(name))
+        country = _str(table.get("country", ""), "[[location.homes]] country")
+        if country and not (len(country) == 2 and country.isascii() and country.isalpha() and country.isupper()):
+            raise ConfigError(f'[[location.homes]] "{name}" country must be two capital letters like "VN", not "{country}"')
+        weight = table.get("weight", 0)
+        if not isinstance(weight, int) or isinstance(weight, bool) or not 0 <= weight <= MAX_WEIGHT:
+            raise ConfigError(f'[[location.homes]] "{name}" weight must be a whole number between 0 and {MAX_WEIGHT}')
+        area = _str(table.get("area", "city"), "[[location.homes]] area")
+        if area not in AREAS:
+            raise ConfigError(f'[[location.homes]] "{name}" area must be one of {list(AREAS)}, not "{area}"')
+        homes.append(Home(name, country, weight, area))
+    return tuple(homes)
 
 
 def _read_toml(path: Path) -> dict:
@@ -188,10 +257,10 @@ def _weights(table: dict, section: str, positive: bool) -> dict[str, int]:
 def profile_dict(profile: Profile) -> dict:
     """The JSON the dashboard form edits: boosts then penalties, file order kept."""
     return {
-        "level": profile.level,
+        "levels": list(profile.levels),
         "interests": list(profile.interests),
         "open_to": list(profile.open_to),
-        "home": profile.home,
+        "homes": [{"name": h.name, "country": h.country, "weight": h.weight, "area": h.area} for h in profile.homes],
         "outside_home": profile.outside_home,
         "remote_ok": profile.remote_ok,
         "keywords": [{"word": w, "weight": n} for w, n in (*profile.boost.items(), *profile.penalize.items())],
@@ -212,19 +281,26 @@ def profile_toml(data: dict) -> str:
     keywords = data["keywords"]
     boost = [k for k in keywords if k["weight"] > 0]
     penalize = [k for k in keywords if k["weight"] <= 0]
-    known = {k["word"] for k in keywords} | ({data["home"]} if data["home"] else set())
+    known = {k["word"] for k in keywords} | {h["name"] for h in data["homes"]}
     flt = data["filter"]
     lines = [
         "[me]",
-        f"level = {_q(data['level'])}",
+        f"levels = {_qlist(data['levels'])}",
         f"interests = {_qlist(data['interests'])}",
         f"open_to = {_qlist(data['open_to'])}",
         "",
         "[location]",
-        f"home = {_q(data['home'])}",
         f"outside_home = {int(data['outside_home'])}",
         f"remote_ok = {_q(data['remote_ok'])}",
         "",
+        *(line for h in data["homes"] for line in (
+            "[[location.homes]]",
+            f"name = {_q(h['name'])}",
+            f"country = {_q(h['country'])}",
+            f"weight = {int(h['weight'])}",
+            f"area = {_q(h['area'])}",
+            "",
+        )),
         "[boost]",
         *(f"{_q(k['word'])} = {int(k['weight'])}" for k in boost),
         "",

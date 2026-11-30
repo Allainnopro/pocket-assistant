@@ -120,7 +120,7 @@ def test_settings_report_connections_without_revealing_anything(api, vault):
     assert settings["connections"]["gmail"]["signed_in"] is False  # no App Password saved
     assert settings["connections"]["telegram"] == {"paired": False}
     assert settings["for_you_min_score"] == api.cfg.dashboard.for_you_min_score
-    assert set(settings["profile"]) == {"level", "interests", "open_to", "home", "remote_ok"}
+    assert set(settings["profile"]) == {"levels", "interests", "open_to", "homes", "remote_ok"}
     assert key not in api.client.get("/api/settings", headers=bearer(PASSWORD)).text
 
 

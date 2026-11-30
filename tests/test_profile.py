@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from assistant.errors import ConfigError
-from assistant.profile import Profile, load_profile, profile_dict, profile_toml
+from assistant.profile import Home, Profile, load_profile, profile_dict, profile_toml
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -47,7 +47,7 @@ def test_a_valid_profile_loads_with_spellings(tmp_path):
     profile = load_profile(write(tmp_path, VALID))
     assert profile.open_to == ("hackathon", "internship")
     assert profile.spellings("HCMC") == ("HCMC", "Sài Gòn")
-    assert profile.remote_ok == "vietnam" and profile.outside_home == -30
+    assert profile.remote_ok == "home_countries" and profile.outside_home == -30
     assert profile.drop_promotions is False
 
 
@@ -126,14 +126,14 @@ EXAMPLE = REPO / "profile.example.toml"
 
 
 def test_round_trip_keeps_odd_weights_and_shared_home_aliases(tmp_path):
-    original = load_profile(EXAMPLE)  # HCMC is both home and a boost keyword, weight 10
+    original = load_profile(EXAMPLE)  # HCMC is a home, weight 10
     assert _load(tmp_path, profile_toml(profile_dict(original))) == original
 
 
 def test_orphan_aliases_are_dropped(tmp_path):
     data = profile_dict(load_profile(EXAMPLE))
     data["keywords"] = [k for k in data["keywords"] if k["word"] != "HCMC"]
-    data["home"] = ""
+    data["homes"] = []
     assert "HCMC" not in _load(tmp_path, profile_toml(data)).aliases
 
 
@@ -156,3 +156,86 @@ def test_sections_come_in_a_fixed_order():
     text = profile_toml(profile_dict(load_profile(EXAMPLE)))
     order = [text.index(s) for s in ("[me]", "[location]", "[boost]", "[penalize]", "[aliases]", "[filter]")]
     assert order == sorted(order)
+
+
+# --- levels, several homes, old shape -------------------------------------------
+
+OLD = """
+[me]
+level = "student"
+[location]
+home = "HCMC"
+remote_ok = "vietnam"
+[boost]
+HCMC = 10
+AI = 15
+[aliases]
+HCMC = ["Saigon"]
+"""
+
+NEW = """
+[me]
+levels = ["student", "intern"]
+[location]
+remote_ok = "home_countries"
+[[location.homes]]
+name = "HCMC"
+country = "VN"
+weight = 10
+area = "city"
+[[location.homes]]
+name = "Sydney"
+country = "AU"
+weight = 5
+area = "city"
+"""
+
+
+def test_old_shape_converts(tmp_path):
+    p = _load(tmp_path, OLD)
+    assert p.levels == ("student",)
+    assert p.homes == (Home("HCMC", "VN", 10, "city"),)
+    assert p.remote_ok == "home_countries"
+    assert "HCMC" not in p.boost and p.boost == {"AI": 15}
+    assert p.aliases["HCMC"] == ("Saigon",)
+
+
+def test_old_home_without_vietnam_has_blank_country(tmp_path):
+    p = _load(tmp_path, '[location]\nhome = "Paris"\nremote_ok = "anywhere"\n')
+    assert p.homes == (Home("Paris", "", 0, "city"),)
+
+
+def test_new_shape_loads(tmp_path):
+    p = _load(tmp_path, NEW)
+    assert [h.name for h in p.homes] == ["HCMC", "Sydney"]
+    assert p.home_names == ("HCMC", "Sydney")
+    assert p.levels == ("student", "intern")
+
+
+@pytest.mark.parametrize("text", [
+    OLD.replace('level = "student"', 'level = "student"\nlevels = ["intern"]'),
+    NEW.replace('["student", "intern"]', "[]"),
+    NEW.replace('name = "Sydney"', 'name = "sydney"').replace('name = "HCMC"', 'name = "Sydney"'),
+    NEW + '[boost]\nSydney = 5\n',
+    NEW.replace('"AU"', '"vn"'),
+    NEW.replace('"AU"', '"VNM"'),
+    NEW.replace("weight = 5", "weight = -1"),
+    NEW.replace("weight = 5", "weight = 101"),
+    NEW.replace('area = "city"', 'area = "town"', 1),
+    NEW.replace("home_countries", "vietnam"),
+    OLD + '[[location.homes]]\nname = "Sydney"\ncountry = "AU"\nweight = 5\narea = "city"\n',
+])
+def test_refuses(tmp_path, text):
+    with pytest.raises(ConfigError):
+        _load(tmp_path, text)
+
+
+def test_aliases_may_name_a_home(tmp_path):
+    p = _load(tmp_path, NEW + '[aliases]\nSydney = ["SYD"]\n')
+    assert p.aliases["Sydney"] == ("SYD",)
+
+
+@pytest.mark.parametrize("text", [NEW, OLD])
+def test_round_trip(tmp_path, text):
+    p = _load(tmp_path, text)
+    assert _load(tmp_path, profile_toml(profile_dict(p))) == p

@@ -182,17 +182,19 @@ def _mentions(keyword: str, profile: Profile, text: Text) -> bool:
 
 def location_weight(opp: Opportunity, profile: Profile) -> tuple[str, int] | None:
     """The location rule: (reason, weight), or None when location changes nothing."""
-    home_bonus = profile.boost.get(profile.home, 0)
+    # Task 2 makes this multi-home; until then the first home stands for all.
+    home = profile.homes[0].name if profile.homes else ""
+    home_bonus = profile.homes[0].weight if profile.homes else 0
     scope = opp.location_scope
     if scope == "hcmc":
-        return (f"at home ({profile.home})", home_bonus) if home_bonus else None
+        return (f"at home ({home})", home_bonus) if home_bonus else None
     if scope == "unknown":
         # The model couldn't tell; the location text may still say so ("TP.HCM")
-        if home_bonus and profile.home and _mentions(profile.home, profile, _text(opp.location)):
-            return f"at home ({profile.home}, from the location text)", home_bonus
+        if home_bonus and home and _mentions(home, profile, _text(opp.location)):
+            return f"at home ({home}, from the location text)", home_bonus
         return None
     allowed_remote = {"anywhere": ("remote_vietnam", "remote_international"),
-                      "vietnam": ("remote_vietnam",), "no": ()}[profile.remote_ok]
+                      "home_countries": ("remote_vietnam",), "no": ()}[profile.remote_ok]
     if scope in allowed_remote:
         return None
     reason = {"vietnam_other": "elsewhere in Vietnam", "abroad": "abroad",
@@ -209,8 +211,6 @@ def score(opp: Opportunity, profile: Profile) -> tuple[int, list[tuple[str, int]
     named = _text(" ".join(t for t in (opp.title, opp.organizer) if t))
     place = _text(opp.location)
     for keyword, weight in {**profile.boost, **profile.penalize}.items():
-        if keyword == profile.home:
-            continue  # counted by the location rule instead
         if _mentions(keyword, profile, named):
             parts.append((keyword, weight))
         elif _mentions(keyword, profile, place) and not (weight > 0 and unwanted_place):

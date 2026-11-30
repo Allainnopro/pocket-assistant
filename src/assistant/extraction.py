@@ -30,7 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 from .links import ADDRESS, OUR_LINK
 from .llm import LlmRequest, output_schema
 from .models import OPPORTUNITY_KINDS
-from .profile import Profile
+from .profile import Home, Profile
 from .rank import Opportunity
 
 LOCATION_SCOPES = ("hcmc", "vietnam_other", "remote_vietnam", "remote_international", "abroad", "unknown")
@@ -206,10 +206,10 @@ def system_prompt(profile: Profile, shape: str = "tool") -> str:
     """Byte-identical for the same profile and shape (sorted JSON), so the cache keeps hitting.
     Only five profile facts go in: keyword weights and filters stay on this PC."""
     facts = {
-        "level": profile.level,
+        "levels": list(profile.levels),
         "interests": list(profile.interests),
         "open_to": list(profile.open_to),
-        "home": profile.home,
+        "homes": list(profile.home_names),
         "remote_ok": profile.remote_ok,
     }
     return SYSTEM_TEMPLATE.format(email_source=EMAIL_SOURCE[shape], max_items=MAX_ITEMS,
@@ -450,6 +450,6 @@ SYNTHETIC_EMAILS = {  # for recording test fixtures: every name, company and lin
     ),
 }
 SYNTHETIC_PROFILE = Profile(
-    interests=("machine learning", "LLM apps", "web development"), open_to=OPPORTUNITY_KINDS, level="student",
-    home="HCMC", outside_home=-30, remote_ok="vietnam", boost={}, penalize={}, aliases={},
+    interests=("machine learning", "LLM apps", "web development"), open_to=OPPORTUNITY_KINDS, levels=("student",),
+    homes=(Home("HCMC", "VN", 0),), outside_home=-30, remote_ok="home_countries", boost={}, penalize={}, aliases={},
 )

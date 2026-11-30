@@ -209,10 +209,10 @@ class Caps(BaseModel):
 
 
 class ProfileSummary(BaseModel):
-    level: str
+    levels: list[str]
     interests: list[str]
     open_to: list[str]
-    home: str
+    homes: list[str]
     remote_ok: str
 
 
@@ -248,8 +248,8 @@ def settings(_: Authorized, ctx: Ctx, db: Db) -> Settings:
             telegram=TelegramConnection(paired=db.get_state("telegram_chat_id") is not None)),
         caps=Caps(monthly_soft_usd=ctx.cfg.llm.caps.monthly_soft_usd, daily_usd=ctx.cfg.llm.caps.daily_usd),
         for_you_min_score=ctx.cfg.dashboard.for_you_min_score,
-        profile=ProfileSummary(level=profile.level, interests=list(profile.interests), open_to=list(profile.open_to),
-                               home=profile.home, remote_ok=profile.remote_ok),
+        profile=ProfileSummary(levels=list(profile.levels), interests=list(profile.interests), open_to=list(profile.open_to),
+                               homes=list(profile.home_names), remote_ok=profile.remote_ok),
         profile_path=str(ctx.cfg.profile_path))
 
 

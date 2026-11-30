@@ -6,13 +6,14 @@ Run: pytest
 import pytest
 
 from assistant.models import OPPORTUNITY_KINDS
-from assistant.profile import Profile
+from assistant.profile import Home, Profile
 from assistant.rank import Opportunity, explain, keys, merge, org_key, score, title_key, url_key, words
 
 PROFILE = Profile(
-    interests=("Agentic AI", "LLM apps"), level="student", home="HCMC", outside_home=-30, remote_ok="vietnam",
+    interests=("Agentic AI", "LLM apps"), levels=("student",), homes=(Home("HCMC", "VN", 20),), outside_home=-30,
+    remote_ok="home_countries",
     open_to=tuple(k for k in OPPORTUNITY_KINDS if k != "other"),
-    boost={"AI": 20, "HCMC": 20, "FPT": 15, "Internship": 20, "Fresher": 10, "On-site": 10, "Remote": 5,
+    boost={"AI": 20, "FPT": 15, "Internship": 20, "Fresher": 10, "On-site": 10, "Remote": 5,
            "Middle": 5},
     penalize={"Sales": -20, "Tester": -10},
     aliases={"AI": ("trí tuệ nhân tạo",), "HCMC": ("Ho Chi Minh City", "TP.HCM", "Sài Gòn"),

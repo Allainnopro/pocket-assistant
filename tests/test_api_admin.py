@@ -167,7 +167,7 @@ def test_get_profile_returns_the_form_and_all_kinds(tmp_path):
     api, key = make_api(tmp_path)
     r = api.client.get("/api/profile", headers=bearer(key))
     assert r.status_code == 200
-    assert r.json()["level"] == "student" and r.json()["all_kinds"] == list(OPPORTUNITY_KINDS)
+    assert r.json()["levels"] == ["student"] and r.json()["all_kinds"] == list(OPPORTUNITY_KINDS)
     api.close()
 
 
@@ -175,10 +175,10 @@ def test_put_profile_saves_and_sends_profile_changed(tmp_path):
     api, key = make_api(tmp_path)
     events = api.bus.subscribe()
     form = form_of(api, key)
-    form["level"] = "intern"
+    form["levels"] = ["intern"]
     r = api.client.put("/api/profile", json=form, headers=bearer(key))
-    assert r.status_code == 200 and r.json()["level"] == "intern" and r.json()["all_kinds"]
-    assert 'level = "intern"' in api.cfg.profile_path.read_text(encoding="utf-8")
+    assert r.status_code == 200 and r.json()["levels"] == ["intern"] and r.json()["all_kinds"]
+    assert 'levels = ["intern"]' in api.cfg.profile_path.read_text(encoding="utf-8")
     assert events.get_nowait()["kind"] == "profile_changed"
     api.close()
 
@@ -241,10 +241,10 @@ def test_get_profile_on_a_broken_file_is_422(tmp_path):
 def test_a_padded_home_keeps_its_aliases(tmp_path):
     api, key = make_api(tmp_path)
     form = form_of(api, key)
-    form["home"] = " HCMC "
+    form["homes"] = [{"name": " HCMC ", "country": "VN", "weight": 10, "area": "city"}]
     form["aliases"] = {"HCMC": ["Sài Gòn"]}
     r = api.client.put("/api/profile", json=form, headers=bearer(key))
-    assert r.status_code == 200 and r.json()["home"] == "HCMC" and r.json()["aliases"] == {"HCMC": ["Sài Gòn"]}
+    assert r.status_code == 200 and r.json()["homes"][0]["name"] == "HCMC" and r.json()["aliases"] == {"HCMC": ["Sài Gòn"]}
     api.close()
 
 
@@ -288,7 +288,7 @@ def test_text_and_form_saves_share_the_lock(tmp_path, monkeypatch):
 def test_put_profile_strips_alias_keys_like_home(tmp_path):
     api, key = make_api(tmp_path)
     form = form_of(api, key)
-    form["home"] = " HCMC "
+    form["homes"] = [{"name": " HCMC ", "country": "VN", "weight": 10, "area": "city"}]
     form["aliases"] = {"HCMC ": ["Saigon"], "  ": ["nobody"]}
     r = api.client.put("/api/profile", json=form, headers=bearer(key))
     assert r.status_code == 200

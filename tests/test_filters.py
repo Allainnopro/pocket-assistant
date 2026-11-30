@@ -11,12 +11,12 @@ import unicodedata
 import pytest
 
 from assistant.filters import prefilter
-from assistant.profile import Profile
+from assistant.profile import Home, Profile
 
 
 def profile(**overrides):
-    fields = dict(interests=(), open_to=(), level="student", home="HCMC", outside_home=-30,
-                  remote_ok="vietnam", boost={}, penalize={}, aliases={})
+    fields = dict(interests=(), open_to=(), levels=("student",), homes=(Home("HCMC", "VN", 0),),
+                  outside_home=-30, remote_ok="home_countries", boost={}, penalize={}, aliases={})
     fields.update(overrides)
     return Profile(**fields)
 

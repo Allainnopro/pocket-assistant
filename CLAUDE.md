@@ -45,7 +45,8 @@ Budget: LLM soft cap $5/month and $1/day in config.toml (the $10 soft cap arrive
   - Urgent and important items, reminders and Claude Code requests always get a bubble. Idle chatter is capped at about 3 a day.
 - **UI rule (all milestones):** a selected option must look clearly selected, including when disabled in the dark theme.
 - **Out of v1:** reading chat apps, phone notifications, news, and voice (voice is v2).
-- **Next up:** the "universal profile" is built on branch `universal-profile` (several levels, interest catalogue, 19 formats, several homes from a GeoNames place list; places stored as facts and judged against homes at scoring time), pending merge and deploy. Spec: `docs/superpowers/specs/2026-11-30-universal-profile-design.md`.
+- **Done 2026-11-30:** the "universal profile" (several levels, interest catalogue, 19 formats, several homes from a GeoNames place list; places stored as facts and judged against homes at scoring time), merged in PR #10 and live on the VM. Spec: `docs/superpowers/specs/2026-11-30-universal-profile-design.md`.
+- **Next up:** M6 (Telegram + desktop agent). The M5 live checks are skipped for now by the owner's choice.
 
 ## How to work with the owner
 - Explain every non-trivial change like a senior engineer teaching a student: what it does, why this design, what the tradeoff is. Keep it simple.

@@ -225,8 +225,9 @@ copy of the database *before* you update. In this order:
    (the error says what to write) and run this check again. Keep the home's name as it is in the old file:
    old database rows tagged `HCMC` match a home named "HCMC" in any capitals, but not a renamed home.
 4. Restart on the new code: `sudo bash /opt/pocket-assistant/deploy/update.sh` (it pulls again, which does nothing new).
-5. Re-rank once, as `pocket` (belt and braces; the profile watcher also does it):
-   `sudo -u pocket /opt/pocket-assistant/.venv/bin/assistant --config /var/lib/pocket-assistant/config.toml rescore`
+5. No re-rank is needed: the migration keeps every score as it was, and the engine re-ranks by itself whenever
+   `profile.toml` changes. (`assistant rescore` refuses to run while the engine is running; to re-rank by hand,
+   use the **Rescore** button in the dashboard's Settings instead.)
 6. Rebuild and copy both viewer apps (PC and laptop).
 
 An old app shows a refused save on the Profile tab until it is updated.

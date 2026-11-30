@@ -1,10 +1,16 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import { expect, test } from "vitest"
 import type { ProfileFormData } from "@/api/useProfileForm"
+import { AuthProvider, PASSWORD_KEY } from "@/api/auth"
+import { keys } from "@/api/keys"
+import { OnlineProvider } from "@/api/online"
+import { fakeFetch } from "@/test/fakeFetch"
 import { AboutTab } from "./AboutTab"
 import { LocationTab } from "./LocationTab"
+import { ProfileForm } from "./ProfileForm"
 
 const FORM: ProfileFormData = {
   level: "student", interests: ["machine learning"], open_to: ["hackathon"], home: "HCMC", outside_home: -30, remote_ok: "anywhere",
@@ -51,14 +57,25 @@ test("interests: Enter adds a tag, x removes it, duplicates ignored", async () =
   expect(form().interests).toEqual(["robotics"])
 })
 
-test("show-me pills come from all_kinds", async () => {
-  const { form, user } = show(AboutTab)
-  expect(screen.getAllByRole("button", { name: /^(hackathon|job|internship)$/ })).toHaveLength(3)
-  expect(pressed("hackathon")).toBe("true")
-  await user.click(screen.getByRole("button", { name: "job" }))
+test("show-me pills come from all_kinds with human labels, grouped under their heading", async () => {
+  const { form, user } = show(AboutTab, { ...FORM, all_kinds: ["hackathon", "job", "internship", "uni_notice"] })
+  const group = screen.getByRole("group", { name: "Show me" })
+  expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Hackathon", "Job", "Internship", "University notice"])
+  expect(pressed("Hackathon")).toBe("true")
+  await user.click(screen.getByRole("button", { name: "Job" }))
   expect(form().open_to).toEqual(["hackathon", "job"])
-  await user.click(screen.getByRole("button", { name: "hackathon" }))
+  await user.click(screen.getByRole("button", { name: "Hackathon" }))
   expect(form().open_to).toEqual(["job"])
+})
+
+test("Enter while an IME is composing doesn't add the tag", () => {
+  const { form } = show(AboutTab)
+  const input = screen.getByLabelText("Interests")
+  fireEvent.change(input, { target: { value: "hoc may" } })
+  fireEvent.keyDown(input, { key: "Enter", isComposing: true })
+  expect(form().interests).toEqual(["machine learning"])
+  fireEvent.keyDown(input, { key: "Enter" })
+  expect(form().interests).toEqual(["machine learning", "hoc may"])
 })
 
 test("home spellings edit the shared aliases list", async () => {
@@ -132,4 +149,17 @@ test("remote pills map to the stored words", async () => {
   expect(form().remote_ok).toBe("vietnam")
   await user.click(screen.getByRole("button", { name: "No remote" }))
   expect(form().remote_ok).toBe("no")
+})
+
+test("offline with an unsaved edit, the status says it is waiting for the engine", async () => {
+  sessionStorage.setItem(PASSWORD_KEY, "pw")
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  queryClient.setQueryData(keys.profileDraft, { ...FORM, level: "junior" }) // an edit parked while offline
+  const { fetch } = fakeFetch(() => Response.json(FORM))
+  render(
+    <QueryClientProvider client={queryClient}>
+      <OnlineProvider value={false}><AuthProvider fetch={fetch}><ProfileForm /></AuthProvider></OnlineProvider>
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByRole("status")).toHaveTextContent("Waiting for the engine…")
 })

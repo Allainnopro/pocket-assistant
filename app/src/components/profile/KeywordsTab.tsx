@@ -26,7 +26,7 @@ function Cloud({ title, noun, sign, scale, form, update, disabled }: TabProps & 
       <Input aria-label={`Add ${noun} keyword`} placeholder="Add a keyword, press Enter" disabled={disabled}
         onChange={() => setError("")}
         onKeyDown={(e) => {
-          if (e.key !== "Enter") return
+          if (e.key !== "Enter" || e.nativeEvent.isComposing) return
           e.preventDefault()
           if (add(e.currentTarget.value)) e.currentTarget.value = ""
         }} />

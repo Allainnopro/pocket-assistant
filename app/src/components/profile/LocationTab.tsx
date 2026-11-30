@@ -35,12 +35,12 @@ export function LocationTab({ form, update, disabled }: TabProps) {
         <TagInput label="Also matches" placeholder="Another spelling, press Enter" values={form.aliases[form.home] ?? []}
           disabled={disabled || !form.home} onChange={spellings} />
       </Field>
-      <Field title="Outside home">
+      <Field title="Outside home" group>
         {/* An odd stored value shows as its nearest pill and stays as it is until a pill is clicked. */}
         <Pills options={OUTSIDE} value={nearest(form.outside_home, OUTSIDE_HOME)} disabled={disabled}
           onChange={(outside_home) => update((f) => ({ ...f, outside_home }))} />
       </Field>
-      <Field title="Remote">
+      <Field title="Remote" group>
         <Pills options={REMOTE} value={form.remote_ok} disabled={disabled}
           onChange={(remote_ok) => update((f) => ({ ...f, remote_ok }))} />
       </Field>

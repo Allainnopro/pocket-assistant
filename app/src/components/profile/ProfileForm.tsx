@@ -18,7 +18,7 @@ export function ProfileForm() {
     </div>
   ) : null
   const props = { form, update, disabled }
-  const text = status === "pending" || status === "saving" ? "Saving…" : status === "saved" ? "Saved ✓" : typeof status === "object" ? `Couldn't save: ${status.error}` : ""
+  const text = status === "pending" && disabled ? "Waiting for the engine…" : status === "pending" || status === "saving" ? "Saving…" : status === "saved" ? "Saved ✓" : typeof status === "object" ? `Couldn't save: ${status.error}` : ""
   // The raw file shows what's on the engine, so save pending form edits before it loads.
   const open = async (next: string) => {
     if (next === "advanced") await flush()

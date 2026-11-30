@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import { expect, test } from "vitest"
@@ -38,6 +38,16 @@ test("adding a keyword starts at 'some' in its cloud", async () => {
   await user.type(screen.getByLabelText("Add boost keyword"), " Python {Enter}")
   await user.type(screen.getByLabelText("Add penalty keyword"), "Unpaid{Enter}")
   expect(form().keywords.slice(-2)).toEqual([{ word: "Python", weight: 15 }, { word: "Unpaid", weight: -15 }])
+})
+
+test("Enter while an IME is composing doesn't add the keyword", () => {
+  const { form } = show()
+  const input = screen.getByLabelText("Add boost keyword")
+  fireEvent.change(input, { target: { value: "Sài Gòn" } })
+  fireEvent.keyDown(input, { key: "Enter", isComposing: true })
+  expect(form().keywords).toHaveLength(3)
+  fireEvent.keyDown(input, { key: "Enter" })
+  expect(form().keywords).toHaveLength(4)
 })
 
 test("a word already in the other cloud is refused with the reason", async () => {

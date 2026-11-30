@@ -69,7 +69,10 @@ export function useProfileForm() {
   useEffect(() => () => {
     void flushRef.current() // leaving the screen must not lose edits
     // Offline, that flush sends nothing: park the edit so the next mount resends it (a page reload loses it).
-    if (dirty.current && latest.current) queryClient.setQueryData(keys.profileDraft, latest.current)
+    if (dirty.current && latest.current) {
+      queryClient.setQueryDefaults(keys.profileDraft, { gcTime: Infinity }) // no observer holds it, so it must not expire
+      queryClient.setQueryData(keys.profileDraft, latest.current)
+    }
   }, [queryClient])
   useEffect(() => { if (online && dirty.current) void flushRef.current() }, [online]) // resend what waited for the engine
 

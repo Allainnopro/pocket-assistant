@@ -199,3 +199,17 @@ test("an edit unsaved when the screen closes offline is sent after reopening and
   await advance(2000)
   expect(puts()).toHaveLength(1)
 })
+
+test("a parked edit survives past the cache's usual expiry", async () => {
+  const { result, puts, bodies, setOnline, remount } = await setup()
+  act(() => result.current.update(level("junior")))
+  await setOnline(false)
+  const reopened = await remount()
+  reopened.unmount()
+  await advance(10 * 60 * 1000)
+  const again = await remount()
+  expect(again.result.current.form?.level).toBe("junior")
+  await setOnline(true)
+  expect(puts()).toHaveLength(1)
+  expect(bodies[0].level).toBe("junior")
+})

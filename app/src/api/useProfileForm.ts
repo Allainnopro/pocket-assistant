@@ -7,7 +7,8 @@ import { keys } from "./keys"
 import { useOnline } from "./online"
 
 export type ProfileFormData = components["schemas"]["ProfileForm"]
-export type SaveStatus = "idle" | "saving" | "saved" | { error: string }
+/** "pending": an edit is waiting for its save (debounce, or offline). The UI may show it as "Saving…" or nothing, never "Saved ✓". */
+export type SaveStatus = "idle" | "pending" | "saving" | "saved" | { error: string }
 
 export const SAVE_DELAY_MS = 1000
 
@@ -62,13 +63,15 @@ export function useProfileForm() {
   }
   const flushRef = useRef(flush)
   flushRef.current = flush
-  useEffect(() => () => void flushRef.current(), []) // leaving the screen must not lose edits
+  useEffect(() => () => void flushRef.current(), []) // leaving the screen must not lose edits (offline, controls are disabled, so nothing is pending)
+  useEffect(() => { if (online && dirty.current) void flushRef.current() }, [online]) // resend what waited for the engine
 
   const update = useCallback((change: (f: ProfileFormData) => ProfileFormData) => {
     const base = latest.current ?? queryClient.getQueryData<ProfileFormData>(keys.profile)
     if (!onlineRef.current || !base) return
     latest.current = change(base)
     dirty.current = true
+    setStatus("pending")
     setLocal(latest.current)
     clearTimeout(timer.current)
     timer.current = setTimeout(() => void flushRef.current(), SAVE_DELAY_MS)

@@ -100,11 +100,13 @@ remote_ok = "home_countries"             # anywhere | home_countries | no
 [[location.homes]]
 name = "HCMC"                            # the keyword used for matching; spellings in [aliases]
 country = "VN"                           # ISO 3166-1 alpha-2
+area = "city"                            # city | region | country
 weight = 10                              # 0..100; was HCMC's [boost] weight
 
 [[location.homes]]
 name = "Sydney"
 country = "AU"
+area = "city"
 weight = 5
 
 [aliases]
@@ -139,7 +141,7 @@ Sydney = ["Sydney NSW"]
 
 **Scoring (`rank.location_weight`) derives the relative place from the current homes:**
 
-1. **At home** (adds that home's weight): `home` names a current home; or the location/region text matches a home's spellings (`name` + aliases, the existing matcher); or a home is a whole country (its `name` folds to the country's name or it has no city/region) and `country` equals it. *(A whole-country or state home is "at home" anywhere inside it; my call.)*
+1. **At home** (adds that home's weight), judged only for items that are not remote. When `mode` is unknown, the location/region text matching a home's spellings (`name` + aliases, the existing matcher) counts. When `mode` is on-site or hybrid, `home` naming a current home counts, as does a region-area home matched in the region text, or a country-area home whose country equals `country`. *(See §11 for why text matching is limited to unknown `mode`.)*
 2. **Remote:** `remote` with `country` in the homes' countries → allowed by `home_countries` and `anywhere`; any other remote → allowed only by `anywhere`. Not allowed → `outside_home`.
 3. **Elsewhere in a home country:** on-site, `country` in the homes' countries → `outside_home`, reason "elsewhere in Australia".
 4. **Abroad:** on-site, any other known country → `outside_home`.
@@ -203,3 +205,15 @@ The four tabs stay. What changes:
 - **More formats can split hairs** (competition vs case_competition). The short descriptions per format are the main lever; "other" is acceptable.
 - **App size:** places file ~1–2 MB; loaded lazily, but it ships in every build.
 - **GeoNames names** may not match how emails write a place (e.g. "Saigon"); "also matches" stays editable.
+
+## 11. Rulings made during the build
+
+- `Home.area` (city | region | country) is stored per home. Without it the engine cannot tell a whole-country or state home from a city.
+- Home-spelling text matching applies only when the AI's `mode` is unknown (as before). On-site and hybrid items count as at home through the AI's `home` hint, a region-area home matched in the region text, or a country-area home with the same country. Why: it keeps the owner's scores identical (the "scores unchanged" success criterion). Cost: after adding a new city home, old on-site items there count as "elsewhere" until seen again.
+- A remote item is never "at home". Remote is judged only by Remote.
+- Reason texts use country codes ("elsewhere in AU"), because the engine has no country names.
+- The migration copies scores, which are equal by test. The deploy note runs `assistant rescore` once.
+- The place list keeps countries, states/provinces and cities of 30,000 people or more, with alternative names only for cities of 100,000 or more (22,207 places, 1.79 MB). This meets the 2 MB target.
+- Chosen search rows are marked `data-chosen` with a screen-reader ", already added", because cmdk owns `aria-selected` for its highlight.
+- The form blocks a keyword equal to a home name and a home equal to a keyword (the engine rule), both by accent-blind name.
+- The profile API's home model is named `ProfileHome`. An old app build's save gets a 422 naming the missing `levels`/`homes` fields.

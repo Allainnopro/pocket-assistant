@@ -1,0 +1,79 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useCallback, useEffect, useRef, useState } from "react"
+import type { components } from "./schema"
+import { useAuth } from "./auth"
+import { ApiError, unwrap } from "./client"
+import { keys } from "./keys"
+import { useOnline } from "./online"
+
+export type ProfileFormData = components["schemas"]["ProfileForm"]
+export type SaveStatus = "idle" | "saving" | "saved" | { error: string }
+
+export const SAVE_DELAY_MS = 1000
+
+/** The profile form's state. Edits show at once and are saved ~1 s after the last one: one request at a time,
+ * and edits made during a save get a follow-up save (newest wins). While edits are unsaved, a refetch
+ * (another device saved) doesn't replace them. Values we don't touch go back to the engine unchanged. */
+export function useProfileForm() {
+  const { client } = useAuth()
+  const online = useOnline()
+  const queryClient = useQueryClient()
+  const query = useQuery({ queryKey: keys.profile, queryFn: () => unwrap(client.GET("/api/profile")) })
+  const [local, setLocal] = useState<ProfileFormData>() // the owner's edits until the engine acknowledges them
+  const [status, setStatus] = useState<SaveStatus>("idle")
+  const latest = useRef<ProfileFormData>(undefined)
+  const dirty = useRef(false)
+  const flight = useRef<Promise<void>>(undefined)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const onlineRef = useRef(online)
+  onlineRef.current = online
+
+  const run = async () => {
+    try {
+      while (dirty.current) {
+        dirty.current = false
+        setStatus("saving")
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { all_kinds, ...body } = latest.current!
+        try {
+          queryClient.setQueryData(keys.profile, await unwrap(client.PUT("/api/profile", { body })))
+        } catch (error) {
+          dirty.current = true // still unsaved: the next edit or flush tries again
+          setStatus({ error: (error instanceof ApiError && error.message) || "Couldn't reach the engine" })
+          return
+        }
+        if (!dirty.current) {
+          latest.current = undefined
+          setLocal(undefined)
+          setStatus("saved")
+        }
+      }
+    } finally {
+      flight.current = undefined
+    }
+  }
+
+  /** Saves pending edits now; resolves when nothing is pending (or a save was refused). */
+  const flush = (): Promise<void> => {
+    clearTimeout(timer.current)
+    if (flight.current) return flight.current // run() loops until nothing is pending
+    if (!dirty.current || !onlineRef.current) return Promise.resolve()
+    return (flight.current = run())
+  }
+  const flushRef = useRef(flush)
+  flushRef.current = flush
+  useEffect(() => () => void flushRef.current(), []) // leaving the screen must not lose edits
+
+  const update = useCallback((change: (f: ProfileFormData) => ProfileFormData) => {
+    const base = latest.current ?? queryClient.getQueryData<ProfileFormData>(keys.profile)
+    if (!onlineRef.current || !base) return
+    latest.current = change(base)
+    dirty.current = true
+    setLocal(latest.current)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => void flushRef.current(), SAVE_DELAY_MS)
+  }, [queryClient])
+
+  const stableFlush = useCallback(() => flushRef.current(), [])
+  return { form: local ?? query.data, status, update, flush: stableFlush, disabled: !online }
+}

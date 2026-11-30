@@ -13,4 +13,5 @@ export const keys = {
   items: (weeks: number) => ["items", weeks] as const,
   settings: ["settings"] as const,
   profileText: ["profileText"] as const,
+  profile: ["profile"] as const,
 }

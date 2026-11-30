@@ -1,0 +1,145 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { act, renderHook } from "@testing-library/react"
+import type { ReactNode } from "react"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { BOOST, OUTSIDE_HOME, PENALTY, nearest } from "@/lib/levels"
+import { fakeFetch } from "../test/fakeFetch"
+import { AuthProvider, PASSWORD_KEY } from "./auth"
+import { keys } from "./keys"
+import { OnlineProvider } from "./online"
+import { useProfileForm, type ProfileFormData } from "./useProfileForm"
+
+const FORM: ProfileFormData = {
+  level: "student", interests: ["ai"], open_to: ["hackathon"], home: "HCMC", outside_home: -30, remote_ok: "anywhere",
+  keywords: [{ word: "HCMC", weight: 10 }, { word: "python", weight: 15 }], aliases: { HCMC: ["Saigon"] },
+  filter: { drop_sender_domains: [], drop_subject_patterns: [], drop_promotions: true }, all_kinds: ["hackathon", "job"],
+}
+const level = (l: string) => (f: ProfileFormData) => ({ ...f, level: l })
+
+beforeEach(() => {
+  sessionStorage.setItem(PASSWORD_KEY, "pw")
+  vi.useFakeTimers()
+})
+afterEach(() => vi.useRealTimers())
+
+const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+/** The hook on a fake engine; `put` answers each PUT (default: echo the body). */
+async function setup(opts: { online?: boolean; put?: (body: unknown) => Response | Promise<Response>; get?: () => ProfileFormData } = {}) {
+  const bodies: any[] = [] // what each PUT carried
+  const { fetch, calls } = fakeFetch(async (request) => {
+    if (request.method === "PUT") {
+      const body = await request.json()
+      bodies.push(body)
+      return opts.put ? opts.put(body) : Response.json({ ...body, all_kinds: FORM.all_kinds })
+    }
+    return Response.json(opts.get ? opts.get() : FORM)
+  })
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>
+      <OnlineProvider value={opts.online ?? true}><AuthProvider fetch={fetch}>{children}</AuthProvider></OnlineProvider>
+    </QueryClientProvider>
+  )
+  const hook = renderHook(() => useProfileForm(), { wrapper })
+  await advance(0)
+  const puts = () => calls.filter((c) => c.method === "PUT")
+  return { ...hook, queryClient, puts, bodies }
+}
+
+test("one save about a second after the last edit", async () => {
+  const { result, puts, bodies } = await setup()
+  expect(result.current.form).toEqual(FORM)
+  act(() => result.current.update(level("intern")))
+  await advance(250)
+  act(() => result.current.update(level("fresher")))
+  await advance(250)
+  act(() => result.current.update(level("junior")))
+  expect(result.current.form?.level).toBe("junior")
+  await advance(999)
+  expect(puts()).toHaveLength(0)
+  await advance(1)
+  expect(puts()).toHaveLength(1)
+  expect(bodies[0].level).toBe("junior")
+  expect(result.current.status).toBe("saved")
+})
+
+test("edits during a save trigger one follow-up save", async () => {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  let inFlight = 0, maxInFlight = 0, sent = 0
+  const { result, puts, bodies } = await setup({
+    put: async (body) => {
+      maxInFlight = Math.max(maxInFlight, ++inFlight)
+      if (++sent === 1) await gate
+      inFlight--
+      return Response.json({ ...(body as object), all_kinds: FORM.all_kinds })
+    },
+  })
+  act(() => result.current.update(level("intern")))
+  await advance(1000)
+  expect(puts()).toHaveLength(1)
+  expect(result.current.status).toBe("saving")
+  act(() => result.current.update(level("fresher")))
+  act(() => result.current.update(level("junior")))
+  await advance(1500) // the debounce fires while the first PUT is still out
+  expect(puts()).toHaveLength(1)
+  release()
+  await advance(0)
+  await advance(1500)
+  expect(puts()).toHaveLength(2)
+  expect(bodies[1].level).toBe("junior")
+  expect(maxInFlight).toBe(1)
+  expect(result.current.status).toBe("saved")
+})
+
+test("a refused save keeps the values and shows the reason", async () => {
+  const { result } = await setup({ put: () => Response.json({ detail: "boost and penalty share a word" }, { status: 400 }) })
+  act(() => result.current.update(level("junior")))
+  await advance(1000)
+  expect(result.current.status).toEqual({ error: "boost and penalty share a word" })
+  expect(result.current.form?.level).toBe("junior")
+})
+
+test("an untouched odd weight is sent back unchanged", async () => {
+  const { result, bodies } = await setup()
+  act(() => result.current.update(level("junior")))
+  await advance(1000)
+  const body = bodies[0]
+  expect(body.keywords).toEqual(FORM.keywords)
+  expect(body.aliases).toEqual(FORM.aliases)
+  expect(body).not.toHaveProperty("all_kinds")
+})
+
+test("controls are disabled offline and nothing is sent", async () => {
+  const { result, puts } = await setup({ online: false })
+  expect(result.current.disabled).toBe(true)
+  act(() => result.current.update(level("junior")))
+  await advance(2000)
+  expect(result.current.form?.level).toBe("student")
+  expect(puts()).toHaveLength(0)
+})
+
+test("another device's save refreshes only without pending edits", async () => {
+  let server = FORM
+  const { result, queryClient } = await setup({ get: () => server, put: () => new Promise<Response>(() => {}) })
+  server = { ...FORM, home: "Hanoi" }
+  await act(async () => { await queryClient.invalidateQueries({ queryKey: keys.profile }) })
+  await advance(0)
+  expect(result.current.form?.home).toBe("Hanoi")
+
+  act(() => result.current.update(level("junior")))
+  server = { ...FORM, home: "Da Nang" }
+  await act(async () => { await queryClient.invalidateQueries({ queryKey: keys.profile }) })
+  await advance(0)
+  expect(result.current.form).toMatchObject({ home: "Hanoi", level: "junior" })
+})
+
+test("nearest picks the closest option, ties to the larger magnitude", () => {
+  expect(nearest(10, BOOST)).toBe(15)
+  expect(nearest(-20, PENALTY)).toBe(-15) // the brief said -30, but -15 is closer
+  expect(nearest(-22.5, PENALTY)).toBe(-30) // a true tie
+  expect(nearest(-20, OUTSIDE_HOME)).toBe(-30)
+  expect(nearest(20, BOOST)).toBe(15)
+  expect(nearest(0, OUTSIDE_HOME)).toBe(0)
+})

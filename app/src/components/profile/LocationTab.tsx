@@ -33,8 +33,9 @@ function AddHome({ form, update, disabled }: TabProps) {
       return { value: label(p), label: label(p) }
     })
   }
-  // A place is blocked when its name equals a home or a keyword (the engine refuses both): find its rows by searching for those names
-  const taken = [...form.homes.map((h) => h.name), ...form.keywords.map((k) => k.word)]
+  // A place is blocked when its name equals a home, one of a home's spellings (a migrated "HCMC" is "Ho Chi Minh City"),
+  // or a keyword (the engine refuses both): find its rows by searching for those names
+  const taken = [...form.homes.flatMap((h) => [h.name, ...(form.aliases[h.name] ?? [])]), ...form.keywords.map((k) => k.word)]
   const takenKey = taken.join("\u0000")
   const chosen = useMemo(() => {
     if (!index) return []
@@ -45,7 +46,8 @@ function AddHome({ form, update, disabled }: TabProps) {
   const add = () => {
     if (!picked || !level) return
     update((f) => {
-      if (f.homes.some((h) => foldText(h.name) === foldText(picked.n)) || f.keywords.some((k) => foldText(k.word) === foldText(picked.n))) return f
+      const same = (n: string) => foldText(n) === foldText(picked.n)
+      if (f.homes.some((h) => same(h.name) || (f.aliases[h.name] ?? []).some(same)) || f.keywords.some((k) => same(k.word))) return f
       const own = f.aliases[picked.n] ?? []
       const merged = [...own, ...(picked.alt ?? []).filter((a) => !own.includes(a))]
       return {

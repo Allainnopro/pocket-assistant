@@ -124,6 +124,16 @@ test("a place whose name is already a home is marked added and adds nothing", as
   expect(form().homes).toHaveLength(1)
 })
 
+test("a place named like one of a home's spellings is that home: marked added, adds nothing", async () => {
+  // The migrated home is "HCMC"; the place list calls it "Ho Chi Minh City", which is one of its spellings
+  const { form, user } = show(LocationTab, { ...FORM, aliases: { HCMC: ["Ho Chi Minh City", "Saigon"] } })
+  await user.type(screen.getByRole("combobox", { name: "Home" }), "ho chi minh")
+  const row = await screen.findByRole("option", { name: /^Ho Chi Minh City, .*already added/ })
+  await user.click(row)
+  expect(screen.queryByRole("button", { name: "Add" })).toBeNull()
+  expect(form().homes).toHaveLength(1)
+})
+
 test("a place whose name is already a keyword cannot be added as a home", async () => {
   const { form, user } = show(LocationTab, { ...FORM, keywords: [{ word: "Sydney", weight: 15 }] })
   await user.type(screen.getByRole("combobox", { name: "Home" }), "sydney")

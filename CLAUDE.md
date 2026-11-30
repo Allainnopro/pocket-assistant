@@ -10,6 +10,43 @@ A single-user personal assistant. The engine runs on a Google Cloud VM (reached 
 
 Budget: LLM soft cap $5/month and $1/day in config.toml (the $10 soft cap arrives with M8); the hard backstop is the Anthropic Console workspace limit (set it to $15). Owner is a solo developer and AI student.
 
+**The goal is bigger than email.** The owner wants a Jarvis-like all-rounder assistant: laptop control, driving Claude Code, Telegram remote control, a living desktop mascot, and 24/7 background work. Email and the opportunity radar are only the first part. Read "The Jarvis plan" below before planning any milestone, and keep each milestone pointed at it.
+
+## The Jarvis plan (settled with the owner 2026-11-26; do not drop these)
+- **M6 Telegram + desktop agent.**
+  - Two-way Telegram, locked to the owner's account.
+  - Remote mode is switched on and off per machine, on the machine itself.
+  - Remote scope is Claude Code plus harmless actions; destructive actions stay laptop-only.
+  - Every remote action is shown on the laptop, and Telegram messages hide sensitive email content.
+  - The laptop stays awake only while remote mode or a Claude Code session is active.
+  - Desktop agent: a global hotkey command bar, plus click-the-mascot chat.
+  - Direct Windows tools come first (open apps, folders, URLs, YouTube, search, arrange windows). Screenshot computer use runs only on explicit request, with a daily cap.
+  - Confirmations are tiered: harmless actions run instantly, changes ask first, and destructive actions always need an explicit confirm.
+  - Notifications follow presence: the mascot if the owner is at a PC, otherwise Telegram; urgent items go to both.
+  - Reports: morning briefing, evening wrap-up, Claude Code task reports, weekly review.
+- **M7 Claude Code.**
+  - It runs on the owner's Pro/Max subscription, not the API key.
+  - Jarvis drives Claude Code CLI sessions in a visible terminal, never by typing into the desktop app.
+  - It rewrites the request into a clearer prompt and shows it before sending.
+  - Permission requests are relayed to Telegram.
+  - Sessions started remotely are restricted to the project folder, with deny rules for delete, install, registry and network upload.
+- **M8 Mail writes + briefings.**
+  - Narrow IMAP writes, through a second allow-list: add and remove only Jarvis/* labels, archive (remove the Inbox label), and APPEND drafts. Never delete, expunge or send; `smtplib` stays banned. This replaces the read-only hard rule when M8 lands.
+  - Calendar through a user-owned Apps Script web app, called with a shared secret.
+  - AI-written briefings, event lines, mascot chat and reply drafts.
+  - Caps: soft $10/month, hard $15 in the Console, $1.50/day.
+  - The email-reading agent is fully isolated from laptop control, Claude Code and remote commands.
+- **M9 Mascot.**
+  - An original tsundere character, from a bought pre-made Live2D model. A spike in the Tauri transparent window comes first, with sprites as the fallback.
+  - She glides with a bounce along the taskbar, follows the most recently used machine, and stays on top but goes quiet in fullscreen and during screen sharing.
+  - Tsundere strength drops as urgency rises: plain facts first for urgent items.
+  - English with a light anime flavour, without Vietnamese words.
+  - Idle lines are pre-written; Claude writes her lines only for real events.
+  - Urgent and important items, reminders and Claude Code requests always get a bubble. Idle chatter is capped at about 3 a day.
+- **UI rule (all milestones):** a selected option must look clearly selected, including when disabled in the dark theme.
+- **Out of v1:** reading chat apps, phone notifications, news, and voice (voice is v2).
+- **Next up:** the "universal profile": several levels at once, a large interests catalogue, broader content kinds, and a location database. See `docs/superpowers/notes/2026-11-30-profile-feedback.md`, section B.
+
 ## How to work with the owner
 - Explain every non-trivial change like a senior engineer teaching a student: what it does, why this design, what the tradeoff is. Keep it simple.
 - Fix files directly rather than describing fixes.
@@ -54,7 +91,7 @@ assistant auth | sync --days 7 | list [--source X] | stats
 - [x] **M2: API.** Local API, paired devices over Tailscale, live events.
 - [x] **M3: Dashboard.** React dashboard: Today, Opportunities, Emails, Reports, Settings.
 - [x] **M4: Desktop app.** Tauri 2 tray app around the dashboard.
-- [ ] **M5: Cloud engine** (code done; live move pending). The engine on a free Google Cloud VM; the PC and laptop are viewers (Connect screen, offline banner, profile editor in Settings); nightly backups downloaded by the keeper PC. Spec: `docs/superpowers/specs/2026-11-26-m5-cloud-engine-design.md`.
+- [ ] **M5: Cloud engine** (code done; live move done 2026-11-28, issue #6; a few live checks still to record). The profile form (PR #9) follows it. The engine on a free Google Cloud VM; the PC and laptop are viewers (Connect screen, offline banner, profile editor in Settings); nightly backups downloaded by the keeper PC. Spec: `docs/superpowers/specs/2026-11-26-m5-cloud-engine-design.md`.
 - [ ] **M6: Telegram + desktop agent.** Two-way Telegram; a desktop agent with a hotkey bar and laptop control.
 - [ ] **M7: Claude Code.** Driving Claude Code, relaying its permission requests, remote mode.
 - [ ] **M8: Mail writes + briefings.** Narrow Gmail writes (own labels, archive, drafts), calendar through Apps Script, AI briefings and drafts.

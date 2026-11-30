@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import threading
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import FileResponse
@@ -46,11 +47,18 @@ class ProfileFilter(BaseModel):
     drop_promotions: bool
 
 
+class ProfileHome(BaseModel):
+    name: str
+    country: str
+    weight: int
+    area: Literal["city", "region", "country"]
+
+
 class ProfileFormIn(BaseModel):
-    level: str
+    levels: list[str]
     interests: list[str]
     open_to: list[str]
-    home: str
+    homes: list[ProfileHome]
     outside_home: int
     remote_ok: str
     keywords: list[Keyword]
@@ -130,7 +138,8 @@ def read_profile_form(_: Authorized, ctx: Ctx) -> ProfileForm:
 @router.put("/api/profile")
 def write_profile_form(body: ProfileFormIn, _: Authorized, ctx: Ctx) -> ProfileForm:
     data = body.model_dump()
-    data["home"] = data["home"].strip()  # load_profile strips too; aliases must match the stripped name
+    for h in data["homes"]:
+        h["name"] = h["name"].strip()  # load_profile strips too; aliases must match the stripped name
     aliases: dict[str, list[str]] = {}
     for word, spellings in data["aliases"].items():
         if word.strip():  # a padded key is the same word; merge rather than let profile_toml drop it as an orphan

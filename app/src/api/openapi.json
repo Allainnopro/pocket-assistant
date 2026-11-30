@@ -1434,9 +1434,42 @@
             ],
             "title": "Location"
           },
-          "location_scope": {
+          "mode": {
             "type": "string",
-            "title": "Location Scope"
+            "title": "Mode"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "home": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home"
           },
           "score": {
             "type": "integer",
@@ -1530,7 +1563,10 @@
           "organizer",
           "deadline",
           "location",
-          "location_scope",
+          "mode",
+          "country",
+          "region",
+          "home",
           "score",
           "why",
           "seen_count",
@@ -1621,9 +1657,42 @@
             ],
             "title": "Location"
           },
-          "location_scope": {
+          "mode": {
             "type": "string",
-            "title": "Location Scope"
+            "title": "Mode"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "home": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home"
           },
           "score": {
             "type": "integer",
@@ -1677,7 +1746,10 @@
           "organizer",
           "deadline",
           "location",
-          "location_scope",
+          "mode",
+          "country",
+          "region",
+          "home",
           "score",
           "why",
           "seen_count",
@@ -1759,9 +1831,12 @@
       },
       "ProfileForm": {
         "properties": {
-          "level": {
-            "type": "string",
-            "title": "Level"
+          "levels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Levels"
           },
           "interests": {
             "items": {
@@ -1777,9 +1852,12 @@
             "type": "array",
             "title": "Open To"
           },
-          "home": {
-            "type": "string",
-            "title": "Home"
+          "homes": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileHome"
+            },
+            "type": "array",
+            "title": "Homes"
           },
           "outside_home": {
             "type": "integer",
@@ -1819,10 +1897,10 @@
         },
         "type": "object",
         "required": [
-          "level",
+          "levels",
           "interests",
           "open_to",
-          "home",
+          "homes",
           "outside_home",
           "remote_ok",
           "keywords",
@@ -1834,9 +1912,12 @@
       },
       "ProfileFormIn": {
         "properties": {
-          "level": {
-            "type": "string",
-            "title": "Level"
+          "levels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Levels"
           },
           "interests": {
             "items": {
@@ -1852,9 +1933,12 @@
             "type": "array",
             "title": "Open To"
           },
-          "home": {
-            "type": "string",
-            "title": "Home"
+          "homes": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileHome"
+            },
+            "type": "array",
+            "title": "Homes"
           },
           "outside_home": {
             "type": "integer",
@@ -1887,10 +1971,10 @@
         },
         "type": "object",
         "required": [
-          "level",
+          "levels",
           "interests",
           "open_to",
-          "home",
+          "homes",
           "outside_home",
           "remote_ok",
           "keywords",
@@ -1899,11 +1983,47 @@
         ],
         "title": "ProfileFormIn"
       },
+      "ProfileHome": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "country": {
+            "type": "string",
+            "title": "Country"
+          },
+          "weight": {
+            "type": "integer",
+            "title": "Weight"
+          },
+          "area": {
+            "type": "string",
+            "enum": [
+              "city",
+              "region",
+              "country"
+            ],
+            "title": "Area"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "country",
+          "weight",
+          "area"
+        ],
+        "title": "ProfileHome"
+      },
       "ProfileSummary": {
         "properties": {
-          "level": {
-            "type": "string",
-            "title": "Level"
+          "levels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Levels"
           },
           "interests": {
             "items": {
@@ -1919,9 +2039,12 @@
             "type": "array",
             "title": "Open To"
           },
-          "home": {
-            "type": "string",
-            "title": "Home"
+          "homes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Homes"
           },
           "remote_ok": {
             "type": "string",
@@ -1930,10 +2053,10 @@
         },
         "type": "object",
         "required": [
-          "level",
+          "levels",
           "interests",
           "open_to",
-          "home",
+          "homes",
           "remote_ok"
         ],
         "title": "ProfileSummary"

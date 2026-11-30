@@ -84,8 +84,8 @@ def test_the_recorded_live_reply_reads_and_prices_as_expected():
     from assistant.extraction import parse_extraction
 
     extraction = parse_extraction(reply.text)
-    assert [(i.kind, i.location_scope) for i in extraction.items] == [("hackathon", "hcmc"),
-                                                                     ("competition", "remote_international")]
+    assert [(i.kind, i.mode, i.country) for i in extraction.items] == [("hackathon", "on_site", "VN"),
+                                                                       ("competition", "remote", None)]
     # recorded two days before the invented hackathon's 2026-11-20 deadline: registering is due, and urgent
     assert extraction.needs_action is True and "2026-11-20" in extraction.action_note
     assert (extraction.email_kind, extraction.urgent) == ("hackathon", True)

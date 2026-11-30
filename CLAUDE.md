@@ -45,7 +45,7 @@ Budget: LLM soft cap $5/month and $1/day in config.toml (the $10 soft cap arrive
   - Urgent and important items, reminders and Claude Code requests always get a bubble. Idle chatter is capped at about 3 a day.
 - **UI rule (all milestones):** a selected option must look clearly selected, including when disabled in the dark theme.
 - **Out of v1:** reading chat apps, phone notifications, news, and voice (voice is v2).
-- **Next up:** the "universal profile": several levels at once, a large interests catalogue, broader content kinds, and a location database. See `docs/superpowers/notes/2026-11-30-profile-feedback.md`, section B.
+- **Next up:** the "universal profile" is built on branch `universal-profile` (several levels, interest catalogue, 19 formats, several homes from a GeoNames place list; places stored as facts and judged against homes at scoring time), pending merge and deploy. Spec: `docs/superpowers/specs/2026-11-30-universal-profile-design.md`.
 
 ## How to work with the owner
 - Explain every non-trivial change like a senior engineer teaching a student: what it does, why this design, what the tradeoff is. Keep it simple.
@@ -65,6 +65,8 @@ Collectors (scheduled) -> Brain pipeline -> Memory (SQLite) -> Faces (chibi, Tel
 ```
 src/assistant/  models.py config.py gmail_imap.py gmail_message.py parser.py store.py cli.py
 app/            the dashboard (React + Vite); app/src-tauri/ the desktop app (Tauri 2: tray, connects to the engine)
+app/src/data/   bundled level, interest and place lists
+scripts/build_places.py   rebuilds places.json from GeoNames (raw downloads in git-ignored scripts/.geonames/)
 character/tsundere.md   character card (system prompt for chat + digest)
 tests/                  offline tests, no network or account needed
 ```

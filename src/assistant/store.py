@@ -242,6 +242,67 @@ def _v9_email_kinds(conn: sqlite3.Connection) -> None:
         conn.execute(f"ALTER TABLE mail_items ADD COLUMN {column}")
 
 
+def _v10_universal_places(conn: sqlite3.Connection) -> None:
+    """19 kinds, and place facts (mode, country, region, home) instead of location_scope. SQLite cannot
+    change a CHECK, so the table is rebuilt (sqlite.org/lang_altertable.html, section 7). Old tags meant
+    HCMC/Vietnam literally; 'abroad' becomes the unknown foreign country ZZ. Frozen text: the kind and
+    mode lists are written out, and a test checks them against models.OPPORTUNITY_KINDS and
+    extraction.MODES. Ids are copied, so sightings and item_actions keep pointing at the same rows."""
+    conn.execute(
+        """CREATE TABLE opportunities_new (
+               id INTEGER PRIMARY KEY,
+               dedupe_key TEXT NOT NULL UNIQUE,
+               base_key TEXT NOT NULL,
+               kind TEXT NOT NULL CHECK (kind IN ('hackathon', 'ideathon', 'competition', 'case_competition',
+                   'internship', 'job', 'job_fair', 'scholarship', 'fellowship_grant', 'award', 'conference',
+                   'seminar', 'workshop_course', 'exchange', 'volunteering', 'mentorship', 'startup_program',
+                   'uni_notice', 'other')),
+               title TEXT NOT NULL,
+               organizer TEXT,
+               deadline TEXT,
+               location TEXT,
+               mode TEXT NOT NULL CHECK (mode IN ('on_site', 'remote', 'hybrid', 'unknown')),
+               country TEXT,                         -- ISO 3166 alpha-2
+               region TEXT,
+               home TEXT,                            -- a home's name, as the AI judged it
+               eligibility TEXT,
+               prize_or_pay TEXT,
+               url TEXT,
+               relevance INTEGER NOT NULL CHECK (relevance BETWEEN 0 AND 100),
+               score INTEGER NOT NULL,
+               why TEXT NOT NULL,
+               flagged INTEGER NOT NULL DEFAULT 0,
+               source TEXT NOT NULL,
+               first_message_id TEXT NOT NULL,
+               seen_count INTEGER NOT NULL DEFAULT 1,
+               first_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+               last_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+               digested_on TEXT,
+               status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'expired', 'dismissed', 'applied')),
+               starred INTEGER NOT NULL DEFAULT 0
+           )"""
+    )
+    conn.execute(
+        """INSERT INTO opportunities_new (id, dedupe_key, base_key, kind, title, organizer, deadline, location,
+               mode, country, region, home, eligibility, prize_or_pay, url, relevance, score, why, flagged,
+               source, first_message_id, seen_count, first_seen_at, last_seen_at, digested_on, status, starred)
+           SELECT id, dedupe_key, base_key, kind, title, organizer, deadline, location,
+               CASE location_scope WHEN 'hcmc' THEN 'on_site' WHEN 'vietnam_other' THEN 'on_site'
+                   WHEN 'abroad' THEN 'on_site' WHEN 'unknown' THEN 'unknown' ELSE 'remote' END,
+               CASE location_scope WHEN 'hcmc' THEN 'VN' WHEN 'vietnam_other' THEN 'VN'
+                   WHEN 'remote_vietnam' THEN 'VN' WHEN 'abroad' THEN 'ZZ' END,
+               NULL,
+               CASE location_scope WHEN 'hcmc' THEN 'HCMC' END,
+               eligibility, prize_or_pay, url, relevance, score, why, flagged,
+               source, first_message_id, seen_count, first_seen_at, last_seen_at, digested_on, status, starred
+           FROM opportunities"""
+    )
+    conn.execute("DROP TABLE opportunities")
+    conn.execute("ALTER TABLE opportunities_new RENAME TO opportunities")
+    conn.execute("CREATE INDEX idx_opp_base ON opportunities(base_key)")
+    conn.execute("CREATE INDEX idx_opp_rank ON opportunities(status, score)")
+
+
 MIGRATIONS: list[Migration] = [
     Migration("v1: drop recipient lists and own sent mail", _v1_drop_recipient_lists),
     Migration("v2: vacuum away the dropped data", _v2_vacuum, transactional=False),
@@ -252,6 +313,7 @@ MIGRATIONS: list[Migration] = [
     Migration("v7: needs-action, digests and state", _v7_needs_action_digests_state),
     Migration("v8: devices", _v8_devices),
     Migration("v9: email kinds", _v9_email_kinds),
+    Migration("v10: universal kinds and places", _v10_universal_places),
 ]
 
 BODY_RETENTION_DAYS = 7
@@ -761,11 +823,11 @@ class Store:
         if row is None:
             cur = self.conn.execute(
                 """INSERT INTO opportunities (dedupe_key, base_key, kind, title, organizer, deadline, location,
-                       location_scope, eligibility, prize_or_pay, url, relevance, score, why, flagged, source,
-                       first_message_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       mode, country, region, home, eligibility, prize_or_pay, url, relevance, score, why, flagged,
+                       source, first_message_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (dedupe, base, opp.kind, opp.title, opp.organizer, opp.deadline, opp.location,
-                 opp.location_scope, opp.eligibility, opp.prize_or_pay, opp.url, opp.relevance,
+                 opp.mode, opp.country, opp.region, opp.home, opp.eligibility, opp.prize_or_pay, opp.url, opp.relevance,
                  scorer(opp), opp.why, int(flagged), source, message_id),
             )
             self._sighting(cur.lastrowid, message_id)
@@ -776,11 +838,12 @@ class Store:
             merged, new_key = replace(merged, deadline=row["deadline"]), row["dedupe_key"]  # never collide
         self.conn.execute(
             """UPDATE opportunities SET dedupe_key = ?, kind = ?, organizer = ?, deadline = ?, location = ?,
-                   location_scope = ?, eligibility = ?, prize_or_pay = ?, url = ?, relevance = ?, why = ?,
+                   mode = ?, country = ?, region = ?, home = ?, eligibility = ?, prize_or_pay = ?, url = ?, relevance = ?, why = ?,
                    score = ?, flagged = MAX(flagged, ?), seen_count = seen_count + 1,
                    last_seen_at = datetime('now')
                WHERE id = ?""",
-            (new_key, merged.kind, merged.organizer, merged.deadline, merged.location, merged.location_scope,
+            (new_key, merged.kind, merged.organizer, merged.deadline, merged.location, merged.mode,
+             merged.country, merged.region, merged.home,
              merged.eligibility, merged.prize_or_pay, merged.url, merged.relevance, merged.why,
              scorer(merged), int(flagged), row["id"]),
         )

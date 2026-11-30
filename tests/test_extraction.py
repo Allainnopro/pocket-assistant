@@ -13,8 +13,8 @@ import pytest
 from fake_llm import FakeLLM, fixture
 
 from assistant.extraction import (
-    LOCATION_SCOPES, SYNTHETIC_EMAIL, TOOL_USE_ID, EmailForModel, Extraction, messages_for, parse_extraction,
-    system_prompt,
+    MODES, SYNTHETIC_EMAIL, TOOL_USE_ID, EmailForModel, Extraction, Item, messages_for, parse_extraction,
+    system_prompt, to_opportunity,
 )
 from assistant.llm import output_schema
 from assistant.models import OPPORTUNITY_KINDS
@@ -92,7 +92,8 @@ def test_the_output_schema_is_strict_everywhere():
         assert obj["additionalProperties"] is False
         assert set(obj["required"]) == set(obj["properties"])  # every field required, empties are nullable
     assert item["properties"]["kind"]["enum"] == list(OPPORTUNITY_KINDS)
-    assert item["properties"]["location_scope"]["enum"] == list(LOCATION_SCOPES)
+    assert item["properties"]["mode"]["enum"] == list(MODES)
+    assert "location_scope" not in item["properties"]
 
 
 def test_a_good_reply_parses():
@@ -200,3 +201,49 @@ def test_the_prompt_describes_the_kinds_and_urgency(profile):
         assert f"- {kind}:" in prompt
     assert "email_kind (for the whole email)" in prompt
     assert "urgent (for the whole email)" in prompt and "three days" in prompt
+
+
+def test_an_item_with_the_old_location_scope_is_refused():
+    data = json.loads(fixture("synthetic_ok.json")["content"][0]["text"])
+    data["items"][0]["location_scope"] = "hcmc"
+    with pytest.raises(ValueError):
+        parse_extraction(json.dumps(data))
+
+
+def _item(**changes):
+    data = json.loads(fixture("synthetic_ok.json")["content"][0]["text"])["items"][0]
+    return Item.model_validate({**data, **changes})
+
+
+@pytest.mark.parametrize("given, kept", [("vn ", "VN"), ("VN", "VN"), ("Vietnam", None), ("", None), (None, None)])
+def test_the_country_is_a_two_letter_code_or_nothing(given, kept):
+    assert to_opportunity(_item(country=given), SYNTHETIC_EMAIL).country == kept
+
+
+def test_a_home_hint_that_is_not_a_current_home_is_dropped():
+    assert to_opportunity(_item(home="HCMC"), SYNTHETIC_EMAIL, homes=("HCMC",)).home == "HCMC"
+    assert to_opportunity(_item(home="Berlin"), SYNTHETIC_EMAIL, homes=("HCMC",)).home is None
+    assert to_opportunity(_item(home="HCMC"), SYNTHETIC_EMAIL).home is None
+
+
+def test_the_home_hint_matches_a_home_in_any_case_and_stores_the_profile_name():
+    assert to_opportunity(_item(home="hcmc"), SYNTHETIC_EMAIL, homes=("HCMC",)).home == "HCMC"
+
+
+def test_uk_is_gb():
+    assert to_opportunity(_item(country="uk"), SYNTHETIC_EMAIL).country == "GB"
+
+
+def test_the_prompt_sends_levels_homes_and_remote_ok_only_as_facts(profile):
+    prompt = system_prompt(profile)
+    facts = json.loads(prompt[prompt.index('{"homes"'):].splitlines()[0])
+    assert set(facts) == {"homes", "interests", "levels", "open_to", "remote_ok"}
+    assert facts["levels"] == ["student"] and isinstance(facts["levels"], list)
+    assert facts["homes"] == [{"country": "VN", "name": "HCMC"}]
+    assert prompt == system_prompt(profile)
+
+
+def test_the_prompt_has_a_line_for_every_kind(profile):
+    prompt = system_prompt(profile)
+    for kind in OPPORTUNITY_KINDS:
+        assert f"\n- {kind}: " in prompt

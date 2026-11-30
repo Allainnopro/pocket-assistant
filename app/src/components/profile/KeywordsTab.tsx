@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { foldText } from "@/lib/search"
 import { BOOST, LEVEL_LABELS, PENALTY } from "@/lib/levels"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -34,8 +35,9 @@ function AddKeyword({ form, update, disabled }: TabProps) {
   const [step, setStep] = useState(1)
   const [error, setError] = useState("")
   const text = word.trim()
+  const isHome = !!text && form.homes.some((h) => foldText(h.name) === foldText(text))
   const add = () => {
-    if (!text) return
+    if (!text || isHome) return
     if (form.keywords.some((k) => k.word.toLowerCase() === text.toLowerCase())) return setError(`${text} is already a keyword`)
     setError("")
     update((f) => ({ ...f, keywords: [...f.keywords, { word: text, weight: (sign === 1 ? BOOST : PENALTY)[step] }] }))
@@ -49,8 +51,9 @@ function AddKeyword({ form, update, disabled }: TabProps) {
           onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); add() } }} />
         <Pills<number> options={KIND_OPTIONS} value={sign} disabled={disabled} onChange={setSign} />
         <Pills<number> options={LEVEL_LABELS.map((label, i) => ({ value: i, label }))} value={step} disabled={disabled} onChange={setStep} />
-        <Button type="button" size="sm" disabled={disabled || !text} onClick={add}>Add</Button>
+        <Button type="button" size="sm" disabled={disabled || !text || isHome} onClick={add}>Add</Button>
       </div>
+      {isHome && <p role="alert" className="text-sm text-destructive">Already a home</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </Field>
   )
@@ -69,8 +72,7 @@ function Cloud({ name, sign, form, update, disabled }: TabProps & { name: keyof 
             onAliases={(list) => update((f) => ({ ...f, aliases: { ...f.aliases, [k.word]: list } }))}
             onRemove={() => update((f) => {
               const { [k.word]: _gone, ...rest } = f.aliases
-              // The home city's spellings stay for the Location tab.
-              return { ...f, keywords: f.keywords.filter((x) => x.word !== k.word), aliases: k.word === f.home ? f.aliases : rest }
+              return { ...f, keywords: f.keywords.filter((x) => x.word !== k.word), aliases: rest }
             })} />
         ))}
       </div>

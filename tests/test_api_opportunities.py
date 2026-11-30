@@ -15,7 +15,7 @@ from assistant.engine.events import ITEM_CHANGED
 
 def seed(api, title, score=70, kind="internship", status="active", deadline=None, organizer="Example Co", **more):
     columns = dict(dedupe_key=f"{title}|{deadline}", base_key=title, kind=kind, title=title, organizer=organizer,
-                   deadline=deadline, location_scope="hcmc", relevance=50, score=score, why="fits", source="devpost",
+                   deadline=deadline, mode="on_site", country="VN", home="HCMC", relevance=50, score=score, why="fits", source="devpost",
                    first_message_id="m0", status=status, **more)
     names = ", ".join(columns)
     cur = api.store.conn.execute(f"INSERT INTO opportunities ({names}) VALUES ({', '.join('?' * len(columns))})",
@@ -99,7 +99,7 @@ def test_a_filter_treats_wildcards_and_quotes_literally(api, q):
 def test_a_row_carries_what_the_table_needs(api):
     seed(api, "Row", seen_count=3, url="https://x.example.com", flagged=1)
     row = api.get("/api/opportunities")["items"][0]
-    assert {"id", "kind", "title", "organizer", "deadline", "location", "location_scope", "score", "why", "seen_count",
+    assert {"id", "kind", "title", "organizer", "deadline", "location", "mode", "country", "region", "home", "score", "why", "seen_count",
             "starred", "status", "url", "flagged", "source", "first_seen_at"} == set(row)
     assert (row["seen_count"], row["flagged"], row["starred"]) == (3, True, False)
 
@@ -181,9 +181,9 @@ def test_an_unknown_item_or_action_is_404_or_422(api):
 
 
 def test_five_thousand_items_list_fast(api):
-    rows = [(f"k{n}", f"b{n}", "job", f"Item {n}", "hcmc", 50, n % 150, "fits", "devpost", "m0") for n in range(5000)]
+    rows = [(f"k{n}", f"b{n}", "job", f"Item {n}", "on_site", 50, n % 150, "fits", "devpost", "m0") for n in range(5000)]
     api.store.conn.executemany(
-        """INSERT INTO opportunities (dedupe_key, base_key, kind, title, location_scope, relevance, score, why, source,
+        """INSERT INTO opportunities (dedupe_key, base_key, kind, title, mode, relevance, score, why, source,
                first_message_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", rows)
     api.store.conn.commit()
     start = time.perf_counter()

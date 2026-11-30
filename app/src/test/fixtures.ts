@@ -7,7 +7,7 @@ export type Detail = components["schemas"]["OpportunityDetail"]
 export function row(id: number, more: Partial<Row> = {}): Row {
   return {
     id, kind: "internship", title: `Opportunity ${id}`, organizer: "Example Robotics", deadline: "2026-11-30",
-    location: "Thu Duc, HCMC", location_scope: "hcmc", score: 80 - id, why: "An AI internship in the city.", seen_count: 1,
+    location: "Thu Duc, HCMC", mode: "on_site", country: "VN", region: null, home: "HCMC", score: 80 - id, why: "An AI internship in the city.", seen_count: 1,
     starred: false, status: "active", url: `https://example.com/${id}`, flagged: false, source: "linkedin",
     first_seen_at: "2026-11-16 03:00:00", ...more,
   }

@@ -208,6 +208,29 @@ sudo bash /opt/pocket-assistant/deploy/update.sh
 
 It pulls the newest code, installs it and restarts the service.
 
+### Updating to the universal profile
+
+The profile now holds several levels and several homes, and the opportunity kinds changed. The new code
+reads `profile.toml` more strictly, and `update.sh` restarts the engine itself, so check the file and keep a
+copy of the database *before* you update. In this order:
+
+1. Make a safety copy of the database (see "Backups and restoring one" below to restore it):
+   `sudo -u pocket cp /var/lib/pocket-assistant/assistant.db /var/lib/pocket-assistant/assistant.db.before-universal`
+2. Pull and install the new code without restarting yet:
+   `sudo git -C /opt/pocket-assistant pull --ff-only` then
+   `sudo /opt/pocket-assistant/.venv/bin/pip install -e /opt/pocket-assistant`
+3. Check your live profile loads under the new rules:
+   `sudo -u pocket /opt/pocket-assistant/.venv/bin/python -c "from assistant.profile import load_profile; load_profile('/var/lib/pocket-assistant/profile.toml')"`
+   Nothing printed means it is fine. If it prints an error, fix `/var/lib/pocket-assistant/profile.toml`
+   (the error says what to write) and run this check again. Keep the home's name as it is in the old file:
+   old database rows tagged `HCMC` match a home named "HCMC" in any capitals, but not a renamed home.
+4. Restart on the new code: `sudo bash /opt/pocket-assistant/deploy/update.sh` (it pulls again, which does nothing new).
+5. Re-rank once, as `pocket` (belt and braces; the profile watcher also does it):
+   `sudo -u pocket /opt/pocket-assistant/.venv/bin/assistant --config /var/lib/pocket-assistant/config.toml rescore`
+6. Rebuild and copy both viewer apps (PC and laptop).
+
+An old app shows a refused save on the Profile tab until it is updated.
+
 ## Backups and restoring one
 
 The engine saves a copy every night at 03:00 (Ho Chi Minh City time) to

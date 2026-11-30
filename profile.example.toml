@@ -3,7 +3,7 @@
 # re-ranks everything for free after you change it.
 
 [me]
-level = "student"                       # student | intern | fresher | junior
+levels = ["student"]                    # any of: student | intern | fresher | junior
 # Phrases the model uses to judge relevance (0-100):
 interests = ["machine learning", "LLM apps", "web development"]
 # Kinds worth showing. All kinds: hackathon, ideathon, competition, internship,
@@ -11,11 +11,15 @@ interests = ["machine learning", "LLM apps", "web development"]
 open_to = ["hackathon", "ideathon", "competition", "internship", "uni_notice"]
 
 [location]
-home = "HCMC"                           # spellings go in [aliases] below
-outside_home = -30                      # added to anything outside home (0 to -100)
-remote_ok = "vietnam"                   # anywhere | vietnam | no
-# Home's [boost] weight counts when an item is AT home (the model judges the
-# place), not whenever the word appears; outside_home when it is elsewhere.
+outside_home = -30                      # added to anything outside every home (0 to -100)
+remote_ok = "home_countries"            # anywhere | home_countries | no
+# One [[location.homes]] table per home; spellings go in [aliases] below. A home's
+# weight (0 to 100) counts when an item is AT it; country is a 2-letter code; area: city | region | country.
+[[location.homes]]
+name = "HCMC"
+country = "VN"
+weight = 10
+area = "city"
 
 # Keyword weights, added to the model's relevance score, found in an item's
 # title, organizer or location. Matching ignores case and Vietnamese accents,
@@ -24,7 +28,6 @@ remote_ok = "vietnam"                   # anywhere | vietnam | no
 # The total isn't capped at 100, so penalties count among the best items too.
 [boost]                                 # must be positive
 AI = 15
-HCMC = 10
 Internship = 15
 
 [penalize]                              # must be negative

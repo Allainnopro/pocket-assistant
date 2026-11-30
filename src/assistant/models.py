@@ -14,8 +14,9 @@ from dataclasses import dataclass, field
 # Every kind of item the brain can extract. One list, shared by profile.toml
 # validation, the extraction schema and the opportunities table.
 OPPORTUNITY_KINDS = (
-    "hackathon", "ideathon", "competition", "internship", "job", "job_fair",
-    "seminar", "uni_notice", "other",
+    "hackathon", "ideathon", "competition", "case_competition", "internship", "job", "job_fair",
+    "scholarship", "fellowship_grant", "award", "conference", "seminar", "workshop_course",
+    "exchange", "volunteering", "mentorship", "startup_program", "uni_notice", "other",
 )
 
 

@@ -547,8 +547,14 @@ export interface components {
             deadline: string | null;
             /** Location */
             location: string | null;
-            /** Location Scope */
-            location_scope: string;
+            /** Mode */
+            mode: string;
+            /** Country */
+            country: string | null;
+            /** Region */
+            region: string | null;
+            /** Home */
+            home: string | null;
             /** Score */
             score: number;
             /** Why */
@@ -601,8 +607,14 @@ export interface components {
             deadline: string | null;
             /** Location */
             location: string | null;
-            /** Location Scope */
-            location_scope: string;
+            /** Mode */
+            mode: string;
+            /** Country */
+            country: string | null;
+            /** Region */
+            region: string | null;
+            /** Home */
+            home: string | null;
             /** Score */
             score: number;
             /** Why */
@@ -650,14 +662,14 @@ export interface components {
         };
         /** ProfileForm */
         ProfileForm: {
-            /** Level */
-            level: string;
+            /** Levels */
+            levels: string[];
             /** Interests */
             interests: string[];
             /** Open To */
             open_to: string[];
-            /** Home */
-            home: string;
+            /** Homes */
+            homes: components["schemas"]["ProfileHome"][];
             /** Outside Home */
             outside_home: number;
             /** Remote Ok */
@@ -674,14 +686,14 @@ export interface components {
         };
         /** ProfileFormIn */
         ProfileFormIn: {
-            /** Level */
-            level: string;
+            /** Levels */
+            levels: string[];
             /** Interests */
             interests: string[];
             /** Open To */
             open_to: string[];
-            /** Home */
-            home: string;
+            /** Homes */
+            homes: components["schemas"]["ProfileHome"][];
             /** Outside Home */
             outside_home: number;
             /** Remote Ok */
@@ -694,16 +706,30 @@ export interface components {
             };
             filter: components["schemas"]["ProfileFilter"];
         };
+        /** ProfileHome */
+        ProfileHome: {
+            /** Name */
+            name: string;
+            /** Country */
+            country: string;
+            /** Weight */
+            weight: number;
+            /**
+             * Area
+             * @enum {string}
+             */
+            area: "city" | "region" | "country";
+        };
         /** ProfileSummary */
         ProfileSummary: {
-            /** Level */
-            level: string;
+            /** Levels */
+            levels: string[];
             /** Interests */
             interests: string[];
             /** Open To */
             open_to: string[];
-            /** Home */
-            home: string;
+            /** Homes */
+            homes: string[];
             /** Remote Ok */
             remote_ok: string;
         };

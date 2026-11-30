@@ -8,7 +8,11 @@ test("score segments: 75 → 3, 74 → 2, 50 → 2, 49 → 1", () => {
 })
 
 // The engine's kinds, from src/assistant/models.py OPPORTUNITY_KINDS
-const ENGINE_KINDS = ["hackathon", "ideathon", "competition", "internship", "job", "job_fair", "seminar", "uni_notice", "other"]
+const ENGINE_KINDS = [
+  "hackathon", "ideathon", "competition", "case_competition", "internship", "job", "job_fair", "scholarship",
+  "fellowship_grant", "award", "conference", "seminar", "workshop_course", "exchange", "volunteering", "mentorship",
+  "startup_program", "uni_notice", "other",
+]
 
 test("every engine kind has a label and its own icon", () => {
   expect(Object.keys(KINDS).sort()).toEqual([...ENGINE_KINDS].sort())

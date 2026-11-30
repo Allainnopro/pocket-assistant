@@ -31,3 +31,6 @@ app/.launch-password
 app/src-tauri/target/
 app/src-tauri/gen/
 !app/src-tauri/Cargo.lock
+
+# GeoNames raw downloads (scripts/build_places.py)
+scripts/.geonames/

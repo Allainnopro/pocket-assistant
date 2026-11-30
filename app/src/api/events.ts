@@ -68,7 +68,7 @@ export function invalidationFor(event: EngineEvent): QueryKey[] {
     case "status":
       return [["today"], ["settings"]]
     case "profile_changed":
-      return [["profileText"]]
+      return [["profileText"], ["profile"]]
   }
 }
 

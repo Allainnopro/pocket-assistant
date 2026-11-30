@@ -52,7 +52,7 @@ class HostCheck:
 
 
 MAX_BODY = 4096  # a pairing request is well under 1 KB
-PROFILE_PATH, MAX_PROFILE_BODY = "/api/profile/text", 140_000  # 64 KB of text, some of it JSON escapes
+PROFILE_PATHS, MAX_PROFILE_BODY = ("/api/profile/text", "/api/profile"), 140_000  # 64 KB of text, some of it JSON escapes
 
 
 async def _too_large(scope: Scope, receive: Receive, send: Send) -> None:
@@ -71,7 +71,7 @@ class BodyLimit:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        limit = MAX_PROFILE_BODY if scope["path"] == PROFILE_PATH else MAX_BODY
+        limit = MAX_PROFILE_BODY if scope["path"] in PROFILE_PATHS else MAX_BODY
         declared = [value for name, value in scope["headers"] if name == b"content-length"]
         if any(not v.isdigit() or len(v) > 9 or int(v) > limit for v in declared):
             await _too_large(scope, receive, send)

@@ -183,3 +183,77 @@ def _weights(table: dict, section: str, positive: bool) -> dict[str, int]:
             )
         out[keyword] = weight
     return out
+
+
+def profile_dict(profile: Profile) -> dict:
+    """The JSON the dashboard form edits: boosts then penalties, file order kept."""
+    return {
+        "level": profile.level,
+        "interests": list(profile.interests),
+        "open_to": list(profile.open_to),
+        "home": profile.home,
+        "outside_home": profile.outside_home,
+        "remote_ok": profile.remote_ok,
+        "keywords": [{"word": w, "weight": n} for w, n in (*profile.boost.items(), *profile.penalize.items())],
+        "aliases": {w: list(a) for w, a in profile.aliases.items()},
+        "filter": {
+            "drop_sender_domains": list(profile.drop_sender_domains),
+            "drop_subject_patterns": list(profile.drop_subject_patterns),
+            "drop_promotions": profile.drop_promotions,
+        },
+    }
+
+
+def profile_toml(data: dict) -> str:
+    """profile.toml text from profile_dict's shape. tomllib only reads TOML, so
+    this writes the fixed layout by hand. Every key and string is a quoted
+    basic string, so "C++" or "TP.HCM" can't be misread as syntax. The caller
+    still runs load_profile on the result: that is where the rules live."""
+    keywords = data["keywords"]
+    boost = [k for k in keywords if k["weight"] > 0]
+    penalize = [k for k in keywords if k["weight"] <= 0]
+    known = {k["word"] for k in keywords} | ({data["home"]} if data["home"] else set())
+    flt = data["filter"]
+    lines = [
+        "[me]",
+        f"level = {_q(data['level'])}",
+        f"interests = {_qlist(data['interests'])}",
+        f"open_to = {_qlist(data['open_to'])}",
+        "",
+        "[location]",
+        f"home = {_q(data['home'])}",
+        f"outside_home = {int(data['outside_home'])}",
+        f"remote_ok = {_q(data['remote_ok'])}",
+        "",
+        "[boost]",
+        *(f"{_q(k['word'])} = {int(k['weight'])}" for k in boost),
+        "",
+        "[penalize]",
+        *(f"{_q(k['word'])} = {int(k['weight'])}" for k in penalize),
+        "",
+        "[aliases]",
+        *(f"{_q(w)} = {_qlist(a)}" for w, a in data["aliases"].items() if w in known),
+        "",
+        "[filter]",
+        f"drop_sender_domains = {_qlist(flt['drop_sender_domains'])}",
+        f"drop_subject_patterns = {_qlist(flt['drop_subject_patterns'])}",
+        f"drop_promotions = {'true' if flt['drop_promotions'] else 'false'}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _q(text: str) -> str:
+    """A TOML basic string: escape quote, backslash and control characters."""
+    out = []
+    for ch in text:
+        if ch in ('"', "\\"):
+            out.append("\\" + ch)
+        elif ord(ch) < 0x20 or ord(ch) == 0x7F:
+            out.append(f"\\u{ord(ch):04X}")
+        else:
+            out.append(ch)
+    return '"' + "".join(out) + '"'
+
+
+def _qlist(items) -> str:
+    return "[" + ", ".join(_q(i) for i in items) + "]"

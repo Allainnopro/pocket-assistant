@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from assistant.errors import ConfigError
-from assistant.profile import load_profile
+from assistant.profile import Profile, load_profile, profile_dict, profile_toml
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -32,6 +32,10 @@ def write(tmp_path, text):
     path = tmp_path / "profile.toml"
     path.write_text(text, encoding="utf-8")
     return path
+
+
+def _load(tmp_path, text) -> Profile:
+    return load_profile(write(tmp_path, text))
 
 
 def test_the_committed_example_is_always_valid():
@@ -114,3 +118,41 @@ def test_the_owners_real_profile_loads_when_present():
     real = REPO / "profile.toml"
     if real.exists():  # git-ignored, so absent on other machines
         load_profile(real)
+
+
+# --- profile <-> JSON <-> TOML (the dashboard's profile form) --------------------
+
+EXAMPLE = REPO / "profile.example.toml"
+
+
+def test_round_trip_keeps_odd_weights_and_shared_home_aliases(tmp_path):
+    original = load_profile(EXAMPLE)  # HCMC is both home and a boost keyword, weight 10
+    assert _load(tmp_path, profile_toml(profile_dict(original))) == original
+
+
+def test_orphan_aliases_are_dropped(tmp_path):
+    data = profile_dict(load_profile(EXAMPLE))
+    data["keywords"] = [k for k in data["keywords"] if k["word"] != "HCMC"]
+    data["home"] = ""
+    assert "HCMC" not in _load(tmp_path, profile_toml(data)).aliases
+
+
+def test_special_keys_and_vietnamese_round_trip(tmp_path):
+    data = profile_dict(load_profile(EXAMPLE))
+    data["keywords"] += [{"word": "C++", "weight": 5}, {"word": "TP.HCM", "weight": -5}]
+    data["aliases"]["TP.HCM"] = ["Sài Gòn"]
+    reloaded = _load(tmp_path, profile_toml(data))
+    assert reloaded.boost["C++"] == 5 and reloaded.penalize["TP.HCM"] == -5
+    assert reloaded.aliases["TP.HCM"] == ("Sài Gòn",)
+
+
+def test_quotes_backslashes_and_control_characters_round_trip(tmp_path):
+    data = profile_dict(load_profile(EXAMPLE))
+    data["interests"] = ['say "hi"', "back\\slash", "tab\there"]
+    assert _load(tmp_path, profile_toml(data)).interests == tuple(data["interests"])
+
+
+def test_sections_come_in_a_fixed_order():
+    text = profile_toml(profile_dict(load_profile(EXAMPLE)))
+    order = [text.index(s) for s in ("[me]", "[location]", "[boost]", "[penalize]", "[aliases]", "[filter]")]
+    assert order == sorted(order)

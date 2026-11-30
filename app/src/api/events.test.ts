@@ -65,8 +65,8 @@ describe("invalidationFor", () => {
     expect(invalidationFor({ kind: "status", source: "gmail", problem: null })).toEqual([["today"], ["settings"]])
   })
 
-  test("a profile saved on another computer refreshes the profile text", () => {
-    expect(invalidationFor({ kind: "profile_changed" })).toEqual([["profileText"]])
+  test("a profile saved on another computer refreshes the profile text and form", () => {
+    expect(invalidationFor({ kind: "profile_changed" })).toEqual([["profileText"], ["profile"]])
     expect(parseEvent({ event: "profile_changed", data: "{}" })).toEqual({ kind: "profile_changed" })
   })
 })

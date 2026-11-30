@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { afterEach, expect, test, vi } from "vitest"
 import { keys } from "@/api/keys"
 import { engine, renderApp } from "@/test/renderApp"
@@ -19,9 +20,19 @@ function settings(gmail: Record<string, unknown> = {}, more: Settings = {}): Set
   }
 }
 
+const FORM = {
+  level: "student", interests: ["machine learning", "LLM apps"], open_to: ["hackathon", "internship"], home: "Ho Chi Minh City", outside_home: -30, remote_ok: "anywhere",
+  keywords: [], aliases: {},
+  filter: { drop_sender_domains: ["spam.example"], drop_subject_patterns: ["unsubscribe"], drop_promotions: true }, all_kinds: ["hackathon", "job", "internship"],
+}
+
+/** The engine's answer to a save: the saved profile, plus the kinds list it always adds. */
+const echo = async (r: Request) => ({ ...(await r.json()), all_kinds: FORM.all_kinds })
+
 function render(data: Settings, answers: Record<string, unknown> = {}) {
   return renderApp("/settings", engine({
     "/api/settings": data,
+    "/api/profile": FORM,
     "/api/opportunities": { tab_total: 0, total: 0, items: [] },
     "/api/emails": { items: [], truncated: false },
     ...answers,
@@ -62,10 +73,58 @@ test("limits are read-only and name their config.toml keys", async () => {
   expect(screen.queryAllByRole("spinbutton")).toHaveLength(0)
 })
 
-test("the profile summary is shown", async () => {
+test("the profile form shows the stored values", async () => {
   render(settings())
-  expect(await screen.findByText("machine learning, LLM apps")).toBeInTheDocument()
-  expect(screen.getByText("Hackathon, Internship")).toBeInTheDocument()
+  expect(await screen.findByText("machine learning")).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Hackathon" })).toHaveAttribute("aria-pressed", "true")
+})
+
+test("the four tabs render and the status shows Saving… then Saved ✓", async () => {
+  const user = userEvent.setup()
+  render(settings(), { "/api/profile": (_u: URL, r: Request) => (r.method === "PUT" ? echo(r) : FORM) })
+  for (const name of ["About you", "Location", "Keywords", "Advanced"]) expect(await screen.findByRole("tab", { name })).toBeInTheDocument()
+  expect(screen.queryByText("Saving…")).toBeNull()
+  await user.click(screen.getByRole("button", { name: "Job" }))
+  expect(screen.getByText("Saving…")).toBeInTheDocument()
+  expect(await screen.findByText("Saved ✓", {}, { timeout: 3000 })).toBeInTheDocument()
+})
+
+test("a refused save shows Couldn't save: <reason>", async () => {
+  const user = userEvent.setup()
+  render(settings(), { "/api/profile": (_u: URL, r: Request) => (r.method === "PUT" ? Response.json({ detail: "same word twice" }, { status: 400 }) : FORM) })
+  await user.click(await screen.findByRole("button", { name: "Job" }))
+  expect(await screen.findByText("Couldn't save: same word twice", {}, { timeout: 3000 })).toBeInTheDocument()
+})
+
+test("opening Advanced flushes pending edits first", async () => {
+  const user = userEvent.setup()
+  const { calls } = render(settings(), { "/api/profile": (_u: URL, r: Request) => (r.method === "PUT" ? echo(r) : FORM), "/api/profile/text": { text: TOML } })
+  await user.click(await screen.findByRole("button", { name: "Job" }))
+  expect(calls.some((c) => c.method === "PUT")).toBe(false) // still inside the 1 s pause
+  await user.click(screen.getByRole("tab", { name: "Advanced" }))
+  expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1)
+  expect(await screen.findByRole("textbox", { name: "profile.toml" })).toBeInTheDocument()
+})
+
+test("filter: blocked domains and subject phrases as tags; promotions toggle", async () => {
+  const user = userEvent.setup()
+  let sent: Record<string, unknown> = {}
+  render(settings(), {
+    "/api/profile": async (_u: URL, r: Request) => {
+      if (r.method !== "PUT") return FORM
+      sent = await r.json()
+      return { ...sent, all_kinds: FORM.all_kinds }
+    },
+    "/api/profile/text": { text: TOML },
+  })
+  await user.click(await screen.findByRole("tab", { name: "Advanced" }))
+  expect(await screen.findByText("spam.example")).toBeInTheDocument()
+  expect(screen.getByText("unsubscribe")).toBeInTheDocument()
+  await user.type(screen.getByLabelText("Blocked sender domains"), "junk.test{Enter}")
+  await user.type(screen.getByLabelText("Subject phrases to skip"), "sale{Enter}")
+  await user.click(screen.getByRole("button", { name: "Skip Gmail's Promotions tab" }))
+  await user.click(screen.getByRole("tab", { name: "About you" })) // leaving the form must not lose edits
+  await waitFor(() => expect(sent.filter).toEqual({ drop_sender_domains: ["spam.example", "junk.test"], drop_subject_patterns: ["unsubscribe", "sale"], drop_promotions: false }), { timeout: 3000 })
 })
 
 test("Copy puts the profile path on the clipboard", async () => {
@@ -106,7 +165,10 @@ test("Settings is a plain list split by bold headings, not boxes", async () => {
 
 const TOML = 'level = "student"\n'
 const INTERN = 'level = "intern"\n'
-const editor = () => screen.findByRole("textbox", { name: "profile.toml" }) as Promise<HTMLTextAreaElement>
+const editor = async () => {
+  await userEvent.click(await screen.findByRole("tab", { name: "Advanced" }))
+  return (await screen.findByRole("textbox", { name: "profile.toml" })) as HTMLTextAreaElement
+}
 const saveButton = () => screen.getByRole("button", { name: "Save" })
 
 test("shows profile.toml and saves an edit", async () => {
@@ -186,4 +248,74 @@ test("a plain-text 413 with no status text still says why", async () => {
 test("a 422 with a list of problems shows the fallback message", async () => {
   await failSave(Response.json({ detail: [{ msg: "bad" }] }, { status: 422 }))
   expect(await screen.findByText("Couldn't save. Try again.")).toBeInTheDocument()
+})
+
+test("a broken profile.toml shows the engine's message and the raw editor to fix it", async () => {
+  let sent: unknown
+  render(settings(), {
+    "/api/profile": () => Response.json({ detail: "profile.toml is not valid TOML: line 1" }, { status: 422 }),
+    "/api/profile/text": async (_u: URL, r: Request) => (r.method === "PUT" ? (sent = await r.json()) : { text: "level = [" }),
+  })
+  expect(await screen.findByText("profile.toml is not valid TOML: line 1")).toBeInTheDocument()
+  const box = (await screen.findByRole("textbox", { name: "profile.toml" })) as HTMLTextAreaElement
+  fireEvent.change(box, { target: { value: TOML } })
+  fireEvent.click(saveButton())
+  await waitFor(() => expect(sent).toEqual({ text: TOML }))
+})
+
+test("a missing profile.toml gets an empty raw editor", async () => {
+  render(settings(), {
+    "/api/profile": () => Response.json({ detail: "No profile.toml; copy profile.example.toml" }, { status: 422 }),
+    "/api/profile/text": () => Response.json({ detail: "No profile.toml yet." }, { status: 404 }),
+  })
+  expect(await screen.findByText("No profile.toml; copy profile.example.toml")).toBeInTheDocument()
+  const box = (await screen.findByRole("textbox", { name: "profile.toml" })) as HTMLTextAreaElement
+  expect(box.value).toBe("")
+  fireEvent.change(box, { target: { value: TOML } })
+  expect(saveButton()).toBeEnabled()
+})
+
+test("a raw save drops a refused form edit so it can't overwrite the file later", async () => {
+  const user = userEvent.setup()
+  const { calls } = render(settings(), {
+    "/api/profile": (_u: URL, r: Request) => (r.method === "PUT" ? Response.json({ detail: "same word twice" }, { status: 400 }) : FORM),
+    "/api/profile/text": async (_u: URL, r: Request) => (r.method === "PUT" ? await r.json() : { text: TOML }),
+  })
+  await user.click(await screen.findByRole("button", { name: "Job" }))
+  expect(await screen.findByText("Couldn't save: same word twice", {}, { timeout: 3000 })).toBeInTheDocument()
+  const box = await editor()
+  fireEvent.change(box, { target: { value: INTERN } })
+  fireEvent.click(saveButton())
+  await waitFor(() => expect(screen.queryByText("Couldn't save: same word twice")).toBeNull())
+  await user.click(screen.getByRole("tab", { name: "About you" }))
+  expect(screen.getByRole("button", { name: "Job" })).toHaveAttribute("aria-pressed", "false") // the engine's values again
+  const formPuts = () => calls.filter((c) => c.method === "PUT" && new URL(c.url).pathname === "/api/profile")
+  expect(formPuts()).toHaveLength(1)
+})
+
+test("unsaved raw text disables the filter controls until saved or undone", async () => {
+  render(settings(), { "/api/profile/text": { text: TOML } })
+  const box = await editor()
+  fireEvent.change(box, { target: { value: TOML + "x" } })
+  expect(screen.getByLabelText("Blocked sender domains")).toBeDisabled()
+  expect(screen.getByRole("button", { name: "Skip Gmail's Promotions tab" })).toBeDisabled()
+  expect(screen.getByText("Save or undo the raw edit first")).toBeInTheDocument()
+  fireEvent.change(box, { target: { value: TOML } })
+  expect(screen.getByLabelText("Blocked sender domains")).toBeEnabled()
+})
+
+test("a form save refreshes a clean raw box", async () => {
+  const user = userEvent.setup()
+  let text = TOML
+  render(settings(), {
+    "/api/profile": async (_u: URL, r: Request) => {
+      if (r.method !== "PUT") return FORM
+      text = 'drop_sender_domains = ["junk.test"]\n'
+      return echo(r)
+    },
+    "/api/profile/text": () => ({ text }),
+  })
+  const box = await editor()
+  await user.type(screen.getByLabelText("Blocked sender domains"), "junk.test{Enter}")
+  await waitFor(() => expect(box.value).toBe('drop_sender_domains = ["junk.test"]\n'), { timeout: 3000 })
 })

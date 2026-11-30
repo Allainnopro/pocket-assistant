@@ -13,4 +13,6 @@ export const keys = {
   items: (weeks: number) => ["items", weeks] as const,
   settings: ["settings"] as const,
   profileText: ["profileText"] as const,
+  profile: ["profile"] as const,
+  profileDraft: ["profileDraft"] as const, // an edit not yet saved when the form closed
 }

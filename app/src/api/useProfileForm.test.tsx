@@ -9,12 +9,13 @@ import { keys } from "./keys"
 import { OnlineProvider } from "./online"
 import { useProfileForm, type ProfileFormData } from "./useProfileForm"
 
+const HCMC = { name: "HCMC", country: "VN", weight: 10, area: "city" as const }
 const FORM: ProfileFormData = {
-  level: "student", interests: ["ai"], open_to: ["hackathon"], home: "HCMC", outside_home: -30, remote_ok: "anywhere",
+  levels: ["student"], interests: ["ai"], open_to: ["hackathon"], homes: [HCMC], outside_home: -30, remote_ok: "home_countries",
   keywords: [{ word: "HCMC", weight: 10 }, { word: "python", weight: 15 }], aliases: { HCMC: ["Saigon"] },
   filter: { drop_sender_domains: [], drop_subject_patterns: [], drop_promotions: true }, all_kinds: ["hackathon", "job"],
 }
-const level = (l: string) => (f: ProfileFormData) => ({ ...f, level: l })
+const level = (l: string) => (f: ProfileFormData) => ({ ...f, levels: [l] })
 
 beforeEach(() => {
   sessionStorage.setItem(PASSWORD_KEY, "pw")
@@ -64,12 +65,12 @@ test("one save about a second after the last edit", async () => {
   act(() => result.current.update(level("fresher")))
   await advance(250)
   act(() => result.current.update(level("junior")))
-  expect(result.current.form?.level).toBe("junior")
+  expect(result.current.form?.levels).toEqual(["junior"])
   await advance(999)
   expect(puts()).toHaveLength(0)
   await advance(1)
   expect(puts()).toHaveLength(1)
-  expect(bodies[0].level).toBe("junior")
+  expect(bodies[0].levels).toEqual(["junior"])
   expect(result.current.status).toBe("saved")
 })
 
@@ -97,7 +98,7 @@ test("edits during a save trigger one follow-up save", async () => {
   await advance(0)
   await advance(1500)
   expect(puts()).toHaveLength(2)
-  expect(bodies[1].level).toBe("junior")
+  expect(bodies[1].levels).toEqual(["junior"])
   expect(maxInFlight).toBe(1)
   expect(result.current.status).toBe("saved")
 })
@@ -107,7 +108,7 @@ test("a refused save keeps the values and shows the reason", async () => {
   act(() => result.current.update(level("junior")))
   await advance(1000)
   expect(result.current.status).toEqual({ error: "boost and penalty share a word" })
-  expect(result.current.form?.level).toBe("junior")
+  expect(result.current.form?.levels).toEqual(["junior"])
 })
 
 test("an untouched odd weight is sent back unchanged", async () => {
@@ -125,23 +126,23 @@ test("controls are disabled offline and nothing is sent", async () => {
   expect(result.current.disabled).toBe(true)
   act(() => result.current.update(level("junior")))
   await advance(2000)
-  expect(result.current.form?.level).toBe("student")
+  expect(result.current.form?.levels).toEqual(["student"])
   expect(puts()).toHaveLength(0)
 })
 
 test("another device's save refreshes only without pending edits", async () => {
   let server = FORM
   const { result, queryClient } = await setup({ get: () => server, put: () => new Promise<Response>(() => {}) })
-  server = { ...FORM, home: "Hanoi" }
+  server = { ...FORM, homes: [{ ...HCMC, name: "Hanoi" }] }
   await act(async () => { await queryClient.invalidateQueries({ queryKey: keys.profile }) })
   await advance(0)
-  expect(result.current.form?.home).toBe("Hanoi")
+  expect(result.current.form?.homes).toEqual([{ ...HCMC, name: "Hanoi" }])
 
   act(() => result.current.update(level("junior")))
-  server = { ...FORM, home: "Da Nang" }
+  server = { ...FORM, homes: [{ ...HCMC, name: "Da Nang" }] }
   await act(async () => { await queryClient.invalidateQueries({ queryKey: keys.profile }) })
   await advance(0)
-  expect(result.current.form).toMatchObject({ home: "Hanoi", level: "junior" })
+  expect(result.current.form).toMatchObject({ homes: [{ ...HCMC, name: "Hanoi" }], levels: ["junior"] })
 })
 
 test("nearest picks the closest option, ties to the larger magnitude", () => {
@@ -176,7 +177,7 @@ test("an edit left unsaved by going offline is sent once when the engine is back
   await setOnline(true)
   await advance(0)
   expect(puts()).toHaveLength(1)
-  expect(bodies[0].level).toBe("junior")
+  expect(bodies[0].levels).toEqual(["junior"])
   expect(result.current.status).toBe("saved")
   await advance(2000)
   expect(puts()).toHaveLength(1)
@@ -187,14 +188,14 @@ test("an edit unsaved when the screen closes offline is sent after reopening and
   act(() => result.current.update(level("junior")))
   await setOnline(false)
   const reopened = await remount()
-  expect(reopened.result.current.form?.level).toBe("junior")
+  expect(reopened.result.current.form?.levels).toEqual(["junior"])
   expect(reopened.result.current.status).toBe("pending")
   await advance(2000)
   expect(puts()).toHaveLength(0)
   await setOnline(true)
   await advance(0)
   expect(puts()).toHaveLength(1)
-  expect(bodies[0].level).toBe("junior")
+  expect(bodies[0].levels).toEqual(["junior"])
   expect(reopened.result.current.status).toBe("saved")
   await advance(2000)
   expect(puts()).toHaveLength(1)
@@ -208,17 +209,17 @@ test("a parked edit survives past the cache's usual expiry", async () => {
   reopened.unmount()
   await advance(10 * 60 * 1000)
   const again = await remount()
-  expect(again.result.current.form?.level).toBe("junior")
+  expect(again.result.current.form?.levels).toEqual(["junior"])
   await setOnline(true)
   expect(puts()).toHaveLength(1)
-  expect(bodies[0].level).toBe("junior")
+  expect(bodies[0].levels).toEqual(["junior"])
 })
 
 test("discard drops a pending edit so it is never sent", async () => {
   const { result, puts, queryClient } = await setup()
   act(() => result.current.update(level("junior")))
   act(() => result.current.discard())
-  expect(result.current.form?.level).toBe("student")
+  expect(result.current.form?.levels).toEqual(["student"])
   expect(result.current.status).toBe("idle")
   expect(queryClient.getQueryData(keys.profileDraft)).toBeUndefined()
   await advance(2000)
@@ -235,7 +236,7 @@ test("a refused save is not resent on reconnect; the next edit tries again", asy
   await advance(2000)
   expect(puts()).toHaveLength(1)
   expect(result.current.status).toEqual({ error: "same word twice" })
-  expect(result.current.form?.level).toBe("junior")
+  expect(result.current.form?.levels).toEqual(["junior"])
   act(() => result.current.update(level("intern")))
   await advance(1000)
   expect(puts()).toHaveLength(2)

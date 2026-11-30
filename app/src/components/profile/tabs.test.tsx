@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
@@ -13,7 +13,7 @@ import { LocationTab } from "./LocationTab"
 import { ProfileForm } from "./ProfileForm"
 
 const FORM: ProfileFormData = {
-  level: "student", interests: ["machine learning"], open_to: ["hackathon"], home: "HCMC", outside_home: -30, remote_ok: "anywhere",
+  levels: ["student"], interests: ["machine learning"], open_to: ["hackathon"], homes: [{ name: "HCMC", country: "VN", weight: 10, area: "city" }], outside_home: -30, remote_ok: "home_countries",
   keywords: [{ word: "HCMC", weight: 10 }], aliases: { HCMC: ["Saigon"] },
   filter: { drop_sender_domains: [], drop_subject_patterns: [], drop_promotions: true }, all_kinds: ["hackathon", "job", "internship"],
 }
@@ -30,52 +30,65 @@ function show(tab: typeof AboutTab, initial: ProfileFormData = FORM) {
 }
 const pressed = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed")
 
-test("level pills; an unknown stored level shows as an extra selected pill", async () => {
-  const { form, user } = show(AboutTab)
-  expect(pressed("student")).toBe("true")
-  await user.click(screen.getByRole("button", { name: "junior" }))
-  expect(form().level).toBe("junior")
-  expect(pressed("student")).toBe("false")
+test("levels: search then pick adds a level, a typed one is addable, an old value shows as its own chip", async () => {
+  const { form, user } = show(AboutTab, { ...FORM, levels: ["fresher"] })
+  expect(screen.getByRole("button", { name: "Remove fresher" })).toBeInTheDocument()
+  await user.type(screen.getByRole("combobox", { name: "Levels" }), "under")
+  await user.click(screen.getByRole("option", { name: "undergraduate" }))
+  expect(form().levels).toEqual(["fresher", "undergraduate"])
+  await user.type(screen.getByRole("combobox", { name: "Levels" }), "gap year")
+  await user.click(screen.getByRole("option", { name: 'Add "gap year"' }))
+  expect(form().levels).toEqual(["fresher", "undergraduate", "gap year"])
 })
 
-test("an unknown level is an extra pill until another is picked", async () => {
-  const { form, user } = show(AboutTab, { ...FORM, level: "senior" })
-  expect(pressed("senior")).toBe("true")
-  await user.click(screen.getByRole("button", { name: "intern" }))
-  expect(form().level).toBe("intern")
-  expect(screen.queryByRole("button", { name: "senior" })).toBeNull()
+test("the last level cannot be removed", async () => {
+  const { form, user } = show(AboutTab)
+  const remove = screen.getByRole("button", { name: "Remove student" })
+  expect(remove).toBeDisabled()
+  await user.type(screen.getByRole("combobox", { name: "Levels" }), "PhD")
+  await user.click(screen.getByRole("option", { name: "PhD" }))
+  await user.click(screen.getByRole("button", { name: "Remove student" }))
+  expect(form().levels).toEqual(["PhD"])
+  expect(screen.getByRole("button", { name: "Remove PhD" })).toBeDisabled()
 })
 
-test("interests: Enter adds a tag, x removes it, duplicates ignored", async () => {
+test("interests: search shows matches under their field; picking adds a chip that can be removed", async () => {
   const { form, user } = show(AboutTab)
-  const input = screen.getByLabelText("Interests")
-  await user.type(input, "  robotics {Enter}")
-  await user.type(input, "Robotics{Enter}")
-  await user.type(input, "   {Enter}")
-  expect(form().interests).toEqual(["machine learning", "robotics"])
+  await user.type(screen.getByRole("combobox", { name: "Interests" }), "fin")
+  expect(screen.getByText("finance & accounting")).toBeInTheDocument()
+  await user.click(screen.getByRole("option", { name: "fintech" }))
+  expect(form().interests).toEqual(["machine learning", "fintech"])
   await user.click(screen.getByRole("button", { name: "Remove machine learning" }))
-  expect(form().interests).toEqual(["robotics"])
+  expect(form().interests).toEqual(["fintech"])
 })
 
-test("show-me pills come from all_kinds with human labels, grouped under their heading", async () => {
-  const { form, user } = show(AboutTab, { ...FORM, all_kinds: ["hackathon", "job", "internship", "uni_notice"] })
-  const group = screen.getByRole("group", { name: "Show me" })
-  expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Hackathon", "Job", "Internship", "University notice"])
-  expect(pressed("Hackathon")).toBe("true")
-  await user.click(screen.getByRole("button", { name: "Job" }))
-  expect(form().open_to).toEqual(["hackathon", "job"])
-  await user.click(screen.getByRole("button", { name: "Hackathon" }))
-  expect(form().open_to).toEqual(["job"])
+test("interests: Browse lists every field; clicking toggles; selected stays filled when disabled", async () => {
+  const { form, user } = show(AboutTab)
+  await user.click(screen.getByRole("button", { name: "Browse" }))
+  expect(screen.getAllByRole("group").length).toBeGreaterThanOrEqual(16)
+  const ml = screen.getByRole("button", { name: "machine learning" })
+  expect(ml).toHaveAttribute("aria-pressed", "true")
+  await user.click(ml)
+  expect(form().interests).toEqual([])
+  await user.click(screen.getByRole("button", { name: "fintech" }))
+  expect(form().interests).toEqual(["fintech"])
+  cleanup()
+  render(<AboutTab form={FORM} disabled update={() => {}} />)
+  fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+  const off = screen.getByRole("button", { name: "machine learning" })
+  expect(off).toBeDisabled()
+  expect(off).toHaveAttribute("data-selected", "true")
 })
 
-test("Enter while an IME is composing doesn't add the tag", () => {
-  const { form } = show(AboutTab)
-  const input = screen.getByLabelText("Interests")
-  fireEvent.change(input, { target: { value: "hoc may" } })
-  fireEvent.keyDown(input, { key: "Enter", isComposing: true })
-  expect(form().interests).toEqual(["machine learning"])
-  fireEvent.keyDown(input, { key: "Enter" })
-  expect(form().interests).toEqual(["machine learning", "hoc may"])
+test("show me: chips use format names and icons; search adds a kind; no free-text row", async () => {
+  const { form, user } = show(AboutTab, { ...FORM, all_kinds: ["hackathon", "job", "internship", "scholarship"] })
+  const chip = screen.getByRole("button", { name: "Remove Hackathon" })
+  expect(chip.parentElement?.querySelector("svg:not(button svg)")).not.toBeNull()
+  await user.type(screen.getByRole("combobox", { name: "Show me" }), "schol")
+  await user.click(screen.getByRole("option", { name: "Scholarship" }))
+  expect(form().open_to).toEqual(["hackathon", "scholarship"])
+  await user.type(screen.getByRole("combobox", { name: "Show me" }), "zzz")
+  expect(screen.queryByRole("option")).toBeNull()
 })
 
 test("home spellings edit the shared aliases list", async () => {
@@ -154,7 +167,7 @@ test("remote pills map to the stored words", async () => {
 test("offline with an unsaved edit, the status says it is waiting for the engine", async () => {
   sessionStorage.setItem(PASSWORD_KEY, "pw")
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  queryClient.setQueryData(keys.profileDraft, { ...FORM, level: "junior" }) // an edit parked while offline
+  queryClient.setQueryData(keys.profileDraft, { ...FORM, levels: ["junior"] }) // an edit parked while offline
   const { fetch } = fakeFetch(() => Response.json(FORM))
   render(
     <QueryClientProvider client={queryClient}>

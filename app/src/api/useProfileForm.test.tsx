@@ -44,9 +44,16 @@ async function setup(opts: { online?: boolean; put?: (body: unknown) => Response
   )
   const hook = renderHook(() => useProfileForm(), { wrapper })
   await advance(0)
-  const setOnline = async (value: boolean) => { online = value; hook.rerender(); await advance(0) }
+  let current = hook
+  const setOnline = async (value: boolean) => { online = value; current.rerender(); await advance(0) }
+  const remount = async () => {
+    current.unmount()
+    current = renderHook(() => useProfileForm(), { wrapper })
+    await advance(0)
+    return current
+  }
   const puts = () => calls.filter((c) => c.method === "PUT")
-  return { ...hook, queryClient, puts, bodies, setOnline }
+  return { ...hook, queryClient, puts, bodies, setOnline, remount }
 }
 
 test("one save about a second after the last edit", async () => {
@@ -160,7 +167,7 @@ test("status is pending, not saved, while an edit waits out the debounce", async
 })
 
 test("an edit left unsaved by going offline is sent once when the engine is back", async () => {
-  const { result, puts, bodies, setOnline } = await setup()
+  const { result, puts, bodies, setOnline, remount } = await setup()
   act(() => result.current.update(level("junior")))
   await setOnline(false)
   await advance(2000)
@@ -171,6 +178,24 @@ test("an edit left unsaved by going offline is sent once when the engine is back
   expect(puts()).toHaveLength(1)
   expect(bodies[0].level).toBe("junior")
   expect(result.current.status).toBe("saved")
+  await advance(2000)
+  expect(puts()).toHaveLength(1)
+})
+
+test("an edit unsaved when the screen closes offline is sent after reopening and going online", async () => {
+  const { result, puts, bodies, setOnline, remount } = await setup()
+  act(() => result.current.update(level("junior")))
+  await setOnline(false)
+  const reopened = await remount()
+  expect(reopened.result.current.form?.level).toBe("junior")
+  expect(reopened.result.current.status).toBe("pending")
+  await advance(2000)
+  expect(puts()).toHaveLength(0)
+  await setOnline(true)
+  await advance(0)
+  expect(puts()).toHaveLength(1)
+  expect(bodies[0].level).toBe("junior")
+  expect(reopened.result.current.status).toBe("saved")
   await advance(2000)
   expect(puts()).toHaveLength(1)
 })

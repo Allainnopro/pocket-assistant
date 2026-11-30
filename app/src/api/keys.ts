@@ -14,4 +14,5 @@ export const keys = {
   settings: ["settings"] as const,
   profileText: ["profileText"] as const,
   profile: ["profile"] as const,
+  profileDraft: ["profileDraft"] as const, // an edit not yet saved when the form closed
 }

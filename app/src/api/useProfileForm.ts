@@ -20,10 +20,12 @@ export function useProfileForm() {
   const online = useOnline()
   const queryClient = useQueryClient()
   const query = useQuery({ queryKey: keys.profile, queryFn: () => unwrap(client.GET("/api/profile")) })
-  const [local, setLocal] = useState<ProfileFormData>() // the owner's edits until the engine acknowledges them
-  const [status, setStatus] = useState<SaveStatus>("idle")
-  const latest = useRef<ProfileFormData>(undefined)
-  const dirty = useRef(false)
+  // An edit left unsaved when the screen closed (engine offline) was parked in the cache: pick it up again.
+  const [draft] = useState(() => queryClient.getQueryData<ProfileFormData>(keys.profileDraft))
+  const [local, setLocal] = useState(draft) // the owner's edits until the engine acknowledges them
+  const [status, setStatus] = useState<SaveStatus>(draft ? "pending" : "idle")
+  const latest = useRef(draft)
+  const dirty = useRef(draft !== undefined)
   const flight = useRef<Promise<void>>(undefined)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const onlineRef = useRef(online)
@@ -45,6 +47,7 @@ export function useProfileForm() {
         }
         if (!dirty.current) {
           latest.current = undefined
+          queryClient.removeQueries({ queryKey: keys.profileDraft })
           setLocal(undefined)
           setStatus("saved")
         }
@@ -63,7 +66,11 @@ export function useProfileForm() {
   }
   const flushRef = useRef(flush)
   flushRef.current = flush
-  useEffect(() => () => void flushRef.current(), []) // leaving the screen must not lose edits (offline, controls are disabled, so nothing is pending)
+  useEffect(() => () => {
+    void flushRef.current() // leaving the screen must not lose edits
+    // Offline, that flush sends nothing: park the edit so the next mount resends it (a page reload loses it).
+    if (dirty.current && latest.current) queryClient.setQueryData(keys.profileDraft, latest.current)
+  }, [queryClient])
   useEffect(() => { if (online && dirty.current) void flushRef.current() }, [online]) // resend what waited for the engine
 
   const update = useCallback((change: (f: ProfileFormData) => ProfileFormData) => {

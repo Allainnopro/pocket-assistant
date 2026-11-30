@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import threading
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import FileResponse
@@ -50,7 +51,7 @@ class ProfileHome(BaseModel):
     name: str
     country: str
     weight: int
-    area: str
+    area: Literal["city", "region", "country"]
 
 
 class ProfileFormIn(BaseModel):

@@ -714,8 +714,11 @@ export interface components {
             country: string;
             /** Weight */
             weight: number;
-            /** Area */
-            area: string;
+            /**
+             * Area
+             * @enum {string}
+             */
+            area: "city" | "region" | "country";
         };
         /** ProfileSummary */
         ProfileSummary: {

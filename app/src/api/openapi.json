@@ -1999,6 +1999,11 @@
           },
           "area": {
             "type": "string",
+            "enum": [
+              "city",
+              "region",
+              "country"
+            ],
             "title": "Area"
           }
         },

@@ -294,3 +294,55 @@ def test_put_profile_strips_alias_keys_like_home(tmp_path):
     assert r.status_code == 200
     assert r.json()["aliases"] == {"HCMC": ["Saigon"]}
     api.close()
+
+
+def test_put_profile_with_the_old_level_and_home_keys_is_422(tmp_path):
+    api, key = make_api(tmp_path)
+    form = form_of(api, key)
+    old = {k: v for k, v in form.items() if k not in ("levels", "homes")}
+    old["level"], old["home"] = "student", "Hanoi"
+    assert api.client.put("/api/profile", json=old, headers=bearer(key)).status_code == 422
+    api.close()
+
+
+def test_two_homes_round_trip_in_order(tmp_path):
+    api, key = make_api(tmp_path)
+    form = form_of(api, key)
+    homes = [{"name": "Sydney", "country": "AU", "weight": 20, "area": "city"},
+             {"name": "Hanoi", "country": "VN", "weight": 10, "area": "region"}]
+    form["homes"] = homes
+    r = api.client.put("/api/profile", json=form, headers=bearer(key))
+    assert r.status_code == 200 and r.json()["homes"] == homes
+    assert api.cfg.profile_path.read_text(encoding="utf-8").count("[[location.homes]]") == 2
+    assert api.client.get("/api/profile", headers=bearer(key)).json()["homes"] == homes
+    api.close()
+
+
+def test_a_padded_alias_key_merges_into_its_home(tmp_path):
+    api, key = make_api(tmp_path)
+    form = form_of(api, key)
+    form["homes"] = [{"name": " Sydney ", "country": "AU", "weight": 20, "area": "city"}]
+    form["aliases"] = {" Sydney ": ["SYD"], "Sydney": ["Sydney NSW"]}
+    r = api.client.put("/api/profile", json=form, headers=bearer(key))
+    assert r.status_code == 200 and r.json()["aliases"] == {"Sydney": ["SYD", "Sydney NSW"]}
+    api.close()
+
+
+def test_a_home_that_is_also_a_keyword_is_400(tmp_path):
+    api, key = make_api(tmp_path)
+    form = form_of(api, key)
+    form["homes"] = [{"name": "Hanoi", "country": "VN", "weight": 10, "area": "city"}]
+    form["keywords"] = [{"word": "hanoi", "weight": 5}]
+    r = api.client.put("/api/profile", json=form, headers=bearer(key))
+    assert r.status_code == 400 and "are homes and also in" in r.json()["detail"]
+    api.close()
+
+
+def test_get_profile_converts_an_old_shape_file(tmp_path):
+    api, key = make_api(tmp_path)
+    api.cfg.profile_path.write_text('[me]\nlevel = "intern"\n[location]\nhome = "Hanoi"\n[boost]\nHanoi = 10\n',
+                                    encoding="utf-8")
+    body = api.client.get("/api/profile", headers=bearer(key)).json()
+    assert body["levels"] == ["intern"] and [h["name"] for h in body["homes"]] == ["Hanoi"]
+    assert body["homes"][0]["weight"] == 10 and "home" not in body and "level" not in body
+    api.close()

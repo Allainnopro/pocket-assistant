@@ -208,6 +208,17 @@ sudo bash /opt/pocket-assistant/deploy/update.sh
 
 It pulls the newest code, installs it and restarts the service.
 
+### Updating to the universal profile
+
+The profile now holds several levels and several homes, and the opportunity kinds changed. In this order:
+
+1. On the VM: `sudo bash /opt/pocket-assistant/deploy/update.sh`.
+2. Re-rank once, as `pocket` (belt and braces; the profile watcher also does it):
+   `sudo -u pocket /opt/pocket-assistant/.venv/bin/assistant --config /var/lib/pocket-assistant/config.toml rescore`
+3. Rebuild and copy both viewer apps (PC and laptop).
+
+An old app shows a refused save on the Profile tab until it is updated.
+
 ## Backups and restoring one
 
 The engine saves a copy every night at 03:00 (Ho Chi Minh City time) to

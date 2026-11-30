@@ -14,7 +14,7 @@ function settings(gmail: Record<string, unknown> = {}, more: Settings = {}): Set
     },
     caps: { monthly_soft_usd: 5, daily_usd: 1 },
     for_you_min_score: 60,
-    profile: { level: "student", interests: ["machine learning", "LLM apps"], open_to: ["hackathon", "internship"], home: "Ho Chi Minh City", remote_ok: "yes" },
+    profile: { levels: ["student"], interests: ["machine learning", "LLM apps"], open_to: ["hackathon", "internship"], homes: ["Ho Chi Minh City"], remote_ok: "home_countries" },
     profile_path: "C:\\Users\\Me\\pocket-assistant\\profile.toml",
     ...more,
   }

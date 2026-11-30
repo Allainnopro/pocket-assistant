@@ -2,19 +2,25 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 import type { ProfileFormData } from "@/api/useProfileForm"
 import { AuthProvider, PASSWORD_KEY } from "@/api/auth"
 import { keys } from "@/api/keys"
 import { OnlineProvider } from "@/api/online"
+import { loadPlaces } from "@/lib/search"
 import { fakeFetch } from "@/test/fakeFetch"
 import { AboutTab } from "./AboutTab"
 import { LocationTab } from "./LocationTab"
 import { ProfileForm } from "./ProfileForm"
 
+vi.mock("@/lib/search", async (orig) => {
+  const m = await orig<typeof import("@/lib/search")>()
+  return { ...m, loadPlaces: vi.fn(m.loadPlaces) }
+})
+
 const FORM: ProfileFormData = {
   levels: ["student"], interests: ["machine learning"], open_to: ["hackathon"], homes: [{ name: "HCMC", country: "VN", weight: 10, area: "city" }], outside_home: -30, remote_ok: "home_countries",
-  keywords: [{ word: "HCMC", weight: 10 }], aliases: { HCMC: ["Saigon"] },
+  keywords: [], aliases: { HCMC: ["Saigon"] },
   filter: { drop_sender_domains: [], drop_subject_patterns: [], drop_promotions: true }, all_kinds: ["hackathon", "job", "internship"],
 }
 
@@ -91,66 +97,69 @@ test("show me: chips use format names and icons; search adds a kind; no free-tex
   expect(screen.queryByRole("option")).toBeNull()
 })
 
-test("home spellings edit the shared aliases list", async () => {
+const SYD = "Sydney, New South Wales, Australia"
+const pickSydney = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.type(screen.getByRole("combobox", { name: "Home" }), "sydney")
+  await user.click(await screen.findByRole("option", { name: SYD }))
+}
+
+test("add step: place then level then Add; Add stays disabled until a level is chosen", async () => {
   const { form, user } = show(LocationTab)
-  await user.type(screen.getByLabelText("Also matches"), "Sài Gòn{Enter}")
-  expect(form().aliases).toEqual({ HCMC: ["Saigon", "Sài Gòn"] })
+  await pickSydney(user)
+  const add = screen.getByRole("button", { name: "Add" })
+  expect(add).toBeDisabled()
+  expect(form().homes).toHaveLength(1)
+  await user.click(screen.getByRole("button", { name: "a lot" }))
+  await user.click(add)
+  expect(form().homes.at(-1)).toEqual({ name: "Sydney", country: "AU", area: "city", weight: 30 })
+  expect(form().aliases.Sydney).toContain("Syd")
+  expect(form().aliases.HCMC).toEqual(["Saigon"])
 })
 
-test("renaming a home that is also a keyword leaves its spellings on the keyword", async () => {
-  const { form, user } = show(LocationTab)
-  const home = screen.getByLabelText("Home")
-  await user.clear(home)
-  await user.type(home, "Hanoi")
-  expect(form().home).toBe("HCMC") // nothing applied while typing
-  await user.tab()
-  expect(form().home).toBe("Hanoi")
+test("a place whose name is already a home is marked added and adds nothing", async () => {
+  const { form, user } = show(LocationTab, { ...FORM, homes: [{ name: "Sydney", country: "AU", weight: 15, area: "city" }] })
+  await user.type(screen.getByRole("combobox", { name: "Home" }), "sydney")
+  await user.click(await screen.findByRole("option", { name: new RegExp(SYD) }))
+  expect(screen.queryByRole("button", { name: "Add" })).toBeNull()
+  expect(form().homes).toHaveLength(1)
+})
+
+test("chip popover: nearest level shown, level change, spellings, make main, remove", async () => {
+  const two = { ...FORM, homes: [...FORM.homes, { name: "Hue", country: "VN", weight: 5, area: "city" as const }], aliases: { HCMC: ["Saigon"], Hue: ["Huế"] } }
+  const { form, user } = show(LocationTab, two)
+  expect(screen.getByRole("button", { name: "HCMC · some · Main" })).toBeInTheDocument()
+  expect(screen.queryByText("Main", { exact: true })).toBeNull() // only the first chip says Main
+  await user.click(screen.getByRole("button", { name: "Hue · a little" }))
+  const dialog = within(screen.getByRole("dialog"))
+  await user.click(dialog.getByRole("button", { name: "a lot" }))
+  expect(form().homes[1].weight).toBe(30)
+  await user.type(dialog.getByLabelText("Also matches"), "Hue city{Enter}")
+  expect(form().aliases.Hue).toEqual(["Huế", "Hue city"])
+  await user.click(dialog.getByRole("button", { name: "Make main" }))
+  expect(form().homes.map((h) => h.name)).toEqual(["Hue", "HCMC"])
+  expect(screen.getByRole("button", { name: "Hue · a lot · Main" })).toBeInTheDocument()
+  expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Make main" })).toBeNull()
+  await user.click(screen.getByRole("button", { name: "Remove home" }))
+  expect(form().homes.map((h) => h.name)).toEqual(["HCMC"])
   expect(form().aliases).toEqual({ HCMC: ["Saigon"] })
-  expect(form().keywords).toEqual(FORM.keywords)
 })
 
-test("typing through another word's name leaves its list alone; a home that is no keyword carries its spellings", async () => {
-  const { form, user } = show(LocationTab, { ...FORM, home: "Da Nang", aliases: { "Da Nang": ["DN"], HCMC: ["Saigon"] } })
-  const home = screen.getByLabelText("Home")
-  await user.clear(home)
-  await user.type(home, "HCMCity")
-  await user.tab()
-  expect(form().aliases).toEqual({ HCMC: ["Saigon"], HCMCity: ["DN"] })
+test("an off-scale home weight is kept unless a level pill is clicked", async () => {
+  const { form, user } = show(LocationTab)
+  await user.click(screen.getByRole("button", { name: "HCMC · some · Main" }))
+  expect(form().homes[0].weight).toBe(10)
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "some" }))
+  expect(form().homes[0].weight).toBe(15)
 })
 
-test("a pause mid-typing keeps the trailing space; Enter applies the trimmed name", async () => {
-  const { form, user } = show(LocationTab, { ...FORM, keywords: [] })
-  const home = screen.getByLabelText("Home")
-  await user.clear(home)
-  await user.type(home, "Ha ")
-  expect(home).toHaveValue("Ha ")
-  expect(form().home).toBe("HCMC")
-  await user.type(home, "noi {Enter}")
-  expect(form().home).toBe("Ha noi")
-  expect(form().aliases).toEqual({ "Ha noi": ["Saigon"] })
-  const before = form()
-  await user.type(home, " ")
-  await user.tab()
-  expect(form()).toBe(before) // the same trimmed name changes nothing
-})
-
-test("renaming home onto a word with its own list merges without duplicates", async () => {
-  const { form, user } = show(LocationTab, { ...FORM, home: "HCM", aliases: { HCM: ["Saigon"], HCMC: ["Saigon", "SG"] } })
-  await user.type(screen.getByLabelText("Home"), "C{Enter}")
-  expect(form().aliases).toEqual({ HCMC: ["Saigon", "SG"] })
-})
-
-test("also matches is disabled while home is empty", async () => {
-  const { user } = show(LocationTab, { ...FORM, home: "" })
-  expect(screen.getByLabelText("Also matches")).toBeDisabled()
-  await user.type(screen.getByLabelText("Home"), "Hue{Enter}")
-  expect(screen.getByLabelText("Also matches")).toBeEnabled()
+test("a home without a country asks to be picked again", () => {
+  show(LocationTab, { ...FORM, homes: [{ name: "Old home", country: "", weight: 15, area: "city" }] })
+  expect(screen.getByText("Pick this place again")).toBeInTheDocument()
 })
 
 test("outside home shows the nearest pill for -20 and sends -20 back if untouched", async () => {
   const { form, user } = show(LocationTab, { ...FORM, outside_home: -20 })
   expect(pressed("Prefer home")).toBe("true")
-  await user.type(screen.getByLabelText("Also matches"), "x{Enter}")
   expect(form().outside_home).toBe(-20)
   await user.click(screen.getByRole("button", { name: "Home only" }))
   expect(form().outside_home).toBe(-100)
@@ -158,10 +167,28 @@ test("outside home shows the nearest pill for -20 and sends -20 back if untouche
 
 test("remote pills map to the stored words", async () => {
   const { form, user } = show(LocationTab)
-  await user.click(screen.getByRole("button", { name: "Vietnam only" }))
-  expect(form().remote_ok).toBe("vietnam")
-  await user.click(screen.getByRole("button", { name: "No remote" }))
+  expect(pressed("Only in my home countries")).toBe("true")
+  await user.click(screen.getByRole("button", { name: "Anywhere" }))
+  expect(form().remote_ok).toBe("anywhere")
+  await user.click(screen.getByRole("button", { name: "No" }))
   expect(form().remote_ok).toBe("no")
+  await user.click(screen.getByRole("button", { name: "Only in my home countries" }))
+  expect(form().remote_ok).toBe("home_countries")
+})
+
+test("GeoNames attribution links to geonames.org", () => {
+  show(LocationTab)
+  expect(screen.getByRole("link", { name: "GeoNames" })).toHaveAttribute("href", "https://www.geonames.org")
+  expect(screen.getByText(/Places:/)).toHaveTextContent("Places: GeoNames (CC-BY 4.0)")
+})
+
+test("the places file loads only when the Location tab opens", async () => {
+  vi.mocked(loadPlaces).mockClear()
+  show(AboutTab)
+  expect(loadPlaces).not.toHaveBeenCalled()
+  cleanup()
+  show(LocationTab)
+  expect(loadPlaces).toHaveBeenCalledTimes(1)
 })
 
 test("offline with an unsaved edit, the status says it is waiting for the engine", async () => {

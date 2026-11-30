@@ -1,40 +1,97 @@
-import { useState } from "react"
-import { OUTSIDE_HOME, nearest } from "@/lib/levels"
-import { Input } from "@/components/ui/input"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { BOOST, LEVEL_LABELS, OUTSIDE_HOME, nearest } from "@/lib/levels"
+import { foldText, loadPlaces, placeLabel, searchIndex, type Index, type Place } from "@/lib/search"
+import { Button } from "@/components/ui/button"
 import { Field, type TabProps } from "./AboutTab"
+import { HomeChip } from "./HomeChip"
 import { Pills } from "./Pills"
-import { TagInput } from "./TagInput"
+import { SearchList, type Suggestion } from "./SearchList"
 
 const OUTSIDE = [{ value: 0, label: "Don't mind" }, { value: -30, label: "Prefer home" }, { value: -100, label: "Home only" }]
-const REMOTE = [{ value: "anywhere", label: "Anywhere" }, { value: "vietnam", label: "Vietnam only" }, { value: "no", label: "No remote" }]
+const REMOTE = [{ value: "anywhere", label: "Anywhere" }, { value: "home_countries", label: "Only in my home countries" }, { value: "no", label: "No" }]
 
-export function LocationTab({ form, update, disabled }: TabProps) {
-  // The home being typed. It applies on blur or Enter, so a half-typed name never renames or saves.
-  const [text, setText] = useState<string>()
-  const rename = () => {
-    const home = text?.trim()
-    setText(undefined)
-    if (home === undefined || home === form.home) return
-    update((f) => {
-      // A home that is also a keyword keeps its spellings there; otherwise they move with the name.
-      if (f.keywords.some((k) => k.word === f.home)) return { ...f, home }
-      const { [f.home]: carried = [], ...rest } = f.aliases
-      const own = rest[home] ?? []
-      const merged = [...own, ...carried.filter((a) => !own.includes(a))]
-      return { ...f, home, aliases: merged.length ? { ...rest, [home]: merged } : rest }
+/** Place + level + Add. A level must be chosen first; the place's other spellings come along as "also matches". */
+function AddHome({ form, update, disabled }: TabProps) {
+  const [index, setIndex] = useState<Index<Place>>()
+  const [picked, setPicked] = useState<Place>()
+  const [level, setLevel] = useState(0) // 0 = none chosen yet
+  const found = useRef(new Map<string, Place>())
+  useEffect(() => {
+    let live = true
+    loadPlaces().then((i) => { if (live) setIndex(i) })
+    return () => { live = false }
+  }, [])
+  const countries = useMemo(
+    () => new Map((index ?? []).filter((r) => r.item.a === "country").map((r) => [r.item.c, r.item.n] as [string, string])),
+    [index],
+  )
+  const label = (p: Place) => placeLabel(p, countries)
+  const suggest = (q: string): Suggestion[] => {
+    if (!index) return []
+    return searchIndex(index, q).map((p) => {
+      found.current.set(label(p), p)
+      return { value: label(p), label: label(p) }
     })
   }
-  const spellings = (list: string[]) => update((f) => ({ ...f, aliases: { ...f.aliases, [f.home]: list } }))
+  // A place counts as already added when its name equals a home's name; find its rows by searching for the home
+  const chosen = useMemo(() => {
+    if (!index) return []
+    const names = new Set(form.homes.map((h) => foldText(h.name)))
+    return form.homes.flatMap((h) => searchIndex(index, h.name, 50).filter((p) => names.has(foldText(p.n))).map(label))
+  }, [index, form.homes, countries])
+
+  const add = () => {
+    if (!picked || !level) return
+    update((f) => {
+      if (f.homes.some((h) => foldText(h.name) === foldText(picked.n))) return f
+      const own = f.aliases[picked.n] ?? []
+      const merged = [...own, ...(picked.alt ?? []).filter((a) => !own.includes(a))]
+      return {
+        ...f, homes: [...f.homes, { name: picked.n, country: picked.c, area: picked.a, weight: level }],
+        aliases: merged.length ? { ...f.aliases, [picked.n]: merged } : f.aliases,
+      }
+    })
+    setPicked(undefined)
+    setLevel(0)
+  }
+  return (
+    <Field title="Add a home">
+      <SearchList label="Home" placeholder="Search a city, region or country" disabled={disabled} suggest={suggest} chosen={chosen}
+        onPick={(s) => {
+          const place = found.current.get(s.value)
+          if (place && !form.homes.some((h) => foldText(h.name) === foldText(place.n))) setPicked(place)
+        }} />
+      {!index && <p className="text-sm text-muted-foreground">Loading places…</p>}
+      {picked && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm">{label(picked)}</span>
+          <Pills<number> options={BOOST.map((v, i) => ({ value: v, label: LEVEL_LABELS[i] }))} value={level} disabled={disabled} onChange={setLevel} />
+          <Button type="button" size="sm" disabled={disabled || !level} onClick={add}>Add</Button>
+        </div>
+      )}
+    </Field>
+  )
+}
+
+export function LocationTab(props: TabProps) {
+  const { form, update, disabled } = props
   return (
     <div className="flex flex-col gap-5">
-      <Field title="Home">
-        <Input aria-label="Home" value={text ?? form.home} disabled={disabled} onChange={(e) => setText(e.target.value)}
-          onBlur={rename} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) rename() }} />
+      <Field title="Homes">
+        <div className="flex flex-wrap gap-1.5">
+          {form.homes.map((h, i) => (
+            <HomeChip key={h.name} home={h} main={i === 0} disabled={disabled} aliases={form.aliases[h.name] ?? []}
+              onChange={(weight) => update((f) => ({ ...f, homes: f.homes.map((x) => (x.name === h.name ? { ...x, weight } : x)) }))}
+              onAliases={(list) => update((f) => ({ ...f, aliases: { ...f.aliases, [h.name]: list } }))}
+              onMakeMain={() => update((f) => ({ ...f, homes: [h, ...f.homes.filter((x) => x.name !== h.name)] }))}
+              onRemove={() => update((f) => {
+                const { [h.name]: _gone, ...rest } = f.aliases
+                return { ...f, homes: f.homes.filter((x) => x.name !== h.name), aliases: rest }
+              })} />
+          ))}
+        </div>
       </Field>
-      <Field title="Also matches">
-        <TagInput label="Also matches" placeholder="Another spelling, press Enter" values={form.aliases[form.home] ?? []}
-          disabled={disabled || !form.home} onChange={spellings} />
-      </Field>
+      <AddHome {...props} />
       <Field title="Outside home" group>
         {/* An odd stored value shows as its nearest pill and stays as it is until a pill is clicked. */}
         <Pills options={OUTSIDE} value={nearest(form.outside_home, OUTSIDE_HOME)} disabled={disabled}
@@ -44,6 +101,9 @@ export function LocationTab({ form, update, disabled }: TabProps) {
         <Pills options={REMOTE} value={form.remote_ok} disabled={disabled}
           onChange={(remote_ok) => update((f) => ({ ...f, remote_ok }))} />
       </Field>
+      <p className="text-xs text-muted-foreground">
+        Places: <a href="https://www.geonames.org" target="_blank" rel="noreferrer" className="underline">GeoNames</a> (CC-BY 4.0)
+      </p>
     </div>
   )
 }

@@ -69,8 +69,7 @@ function Cloud({ name, sign, form, update, disabled }: TabProps & { name: keyof 
             onAliases={(list) => update((f) => ({ ...f, aliases: { ...f.aliases, [k.word]: list } }))}
             onRemove={() => update((f) => {
               const { [k.word]: _gone, ...rest } = f.aliases
-              // The home city's spellings stay for the Location tab.
-              return { ...f, keywords: f.keywords.filter((x) => x.word !== k.word), aliases: k.word === f.home ? f.aliases : rest }
+              return { ...f, keywords: f.keywords.filter((x) => x.word !== k.word), aliases: rest }
             })} />
         ))}
       </div>

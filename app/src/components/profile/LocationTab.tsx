@@ -33,17 +33,18 @@ function AddHome({ form, update, disabled }: TabProps) {
       return { value: label(p), label: label(p) }
     })
   }
-  // A place counts as already added when its name equals a home's name; find its rows by searching for the home
+  // A place is blocked when its name equals a home or a keyword (the engine refuses both): find its rows by searching for those names
+  const taken = [...form.homes.map((h) => h.name), ...form.keywords.map((k) => k.word)]
   const chosen = useMemo(() => {
     if (!index) return []
-    const names = new Set(form.homes.map((h) => foldText(h.name)))
-    return form.homes.flatMap((h) => searchIndex(index, h.name, 50).filter((p) => names.has(foldText(p.n))).map(label))
-  }, [index, form.homes, countries])
+    const names = new Set(taken.map(foldText))
+    return taken.flatMap((n) => searchIndex(index, n, 50).filter((p) => names.has(foldText(p.n))).map(label))
+  }, [index, form.homes, form.keywords, countries])
 
   const add = () => {
     if (!picked || !level) return
     update((f) => {
-      if (f.homes.some((h) => foldText(h.name) === foldText(picked.n))) return f
+      if (f.homes.some((h) => foldText(h.name) === foldText(picked.n)) || f.keywords.some((k) => foldText(k.word) === foldText(picked.n))) return f
       const own = f.aliases[picked.n] ?? []
       const merged = [...own, ...(picked.alt ?? []).filter((a) => !own.includes(a))]
       return {
@@ -59,7 +60,7 @@ function AddHome({ form, update, disabled }: TabProps) {
       <SearchList label="Home" placeholder="Search a city, region or country" disabled={disabled} suggest={suggest} chosen={chosen}
         onPick={(s) => {
           const place = found.current.get(s.value)
-          if (place && !form.homes.some((h) => foldText(h.name) === foldText(place.n))) setPicked(place)
+          if (place && !taken.some((n) => foldText(n) === foldText(place.n))) setPicked(place)
         }} />
       {!index && <p className="text-sm text-muted-foreground">Loading places…</p>}
       {picked && (
@@ -83,7 +84,7 @@ export function LocationTab(props: TabProps) {
             <HomeChip key={h.name} home={h} main={i === 0} disabled={disabled} aliases={form.aliases[h.name] ?? []}
               onChange={(weight) => update((f) => ({ ...f, homes: f.homes.map((x) => (x.name === h.name ? { ...x, weight } : x)) }))}
               onAliases={(list) => update((f) => ({ ...f, aliases: { ...f.aliases, [h.name]: list } }))}
-              onMakeMain={() => update((f) => ({ ...f, homes: [h, ...f.homes.filter((x) => x.name !== h.name)] }))}
+              onMakeMain={() => update((f) => ({ ...f, homes: [f.homes.find((x) => x.name === h.name) ?? h, ...f.homes.filter((x) => x.name !== h.name)] }))}
               onRemove={() => update((f) => {
                 const { [h.name]: _gone, ...rest } = f.aliases
                 return { ...f, homes: f.homes.filter((x) => x.name !== h.name), aliases: rest }

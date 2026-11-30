@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import { expect, test } from "vitest"
@@ -49,6 +49,19 @@ test("Add is disabled until a word is typed", async () => {
   await user.click(add)
   expect(form().keywords.at(-1)).toEqual({ word: "Python", weight: 15 })
   expect((word() as HTMLInputElement).value).toBe("")
+})
+
+test("a word equal to a home name is refused: Add disabled with the reason", async () => {
+  const { form, user } = show()
+  cleanup()
+  let latest = FORM
+  render(<Harness tab={KeywordsTab} initial={{ ...FORM, homes: [{ name: "Sài Gòn", country: "VN", weight: 15, area: "city" }] }} onForm={(f) => { latest = f }} />)
+  await user.type(word(), "sai gon")
+  expect(screen.getByRole("button", { name: "Add" })).toBeDisabled()
+  expect(screen.getByRole("alert").textContent).toBe("Already a home")
+  fireEvent.keyDown(word(), { key: "Enter" })
+  expect(latest.keywords).toHaveLength(3)
+  expect(form().keywords).toHaveLength(3)
 })
 
 test("a Penalty word at 'a lot' is stored as -30", async () => {

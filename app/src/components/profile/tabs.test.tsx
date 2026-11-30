@@ -124,6 +124,14 @@ test("a place whose name is already a home is marked added and adds nothing", as
   expect(form().homes).toHaveLength(1)
 })
 
+test("a place whose name is already a keyword cannot be added as a home", async () => {
+  const { form, user } = show(LocationTab, { ...FORM, keywords: [{ word: "Sydney", weight: 15 }] })
+  await user.type(screen.getByRole("combobox", { name: "Home" }), "sydney")
+  await user.click(await screen.findByRole("option", { name: new RegExp(SYD) }))
+  expect(screen.queryByRole("button", { name: "Add" })).toBeNull()
+  expect(form().homes).toHaveLength(1)
+})
+
 test("chip popover: nearest level shown, level change, spellings, make main, remove", async () => {
   const two = { ...FORM, homes: [...FORM.homes, { name: "Hue", country: "VN", weight: 5, area: "city" as const }], aliases: { HCMC: ["Saigon"], Hue: ["Huế"] } }
   const { form, user } = show(LocationTab, two)

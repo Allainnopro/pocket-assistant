@@ -122,7 +122,7 @@ test("filter: blocked domains and subject phrases as tags; promotions toggle", a
   expect(screen.getByText("unsubscribe")).toBeInTheDocument()
   await user.type(screen.getByLabelText("Blocked sender domains"), "junk.test{Enter}")
   await user.type(screen.getByLabelText("Subject phrases to skip"), "sale{Enter}")
-  await user.click(screen.getByRole("checkbox", { name: "Skip Gmail's Promotions tab" }))
+  await user.click(screen.getByRole("button", { name: "Skip Gmail's Promotions tab" }))
   await user.click(screen.getByRole("tab", { name: "About you" })) // leaving the form must not lose edits
   await waitFor(() => expect(sent.filter).toEqual({ drop_sender_domains: ["spam.example", "junk.test"], drop_subject_patterns: ["unsubscribe", "sale"], drop_promotions: false }), { timeout: 3000 })
 })
@@ -298,7 +298,7 @@ test("unsaved raw text disables the filter controls until saved or undone", asyn
   const box = await editor()
   fireEvent.change(box, { target: { value: TOML + "x" } })
   expect(screen.getByLabelText("Blocked sender domains")).toBeDisabled()
-  expect(screen.getByRole("checkbox", { name: "Skip Gmail's Promotions tab" })).toBeDisabled()
+  expect(screen.getByRole("button", { name: "Skip Gmail's Promotions tab" })).toBeDisabled()
   expect(screen.getByText("Save or undo the raw edit first")).toBeInTheDocument()
   fireEvent.change(box, { target: { value: TOML } })
   expect(screen.getByLabelText("Blocked sender domains")).toBeEnabled()

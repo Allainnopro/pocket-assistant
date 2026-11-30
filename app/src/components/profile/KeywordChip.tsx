@@ -27,7 +27,9 @@ export function KeywordChip({ word, weight, scale, aliases, disabled, onWeight, 
   const level = nearest(weight, scale)
   return (
     <span ref={root} className="relative inline-block" onKeyDown={(e) => { if (open && e.key === "Escape") close() }}>
-      <Button ref={chip} type="button" size="sm" variant="secondary" disabled={disabled} aria-expanded={open}
+      <Button ref={chip} type="button" size="sm" variant="outline" disabled={disabled} aria-expanded={open}
+        data-kind={weight < 0 ? "penalty" : "boost"}
+        className={weight < 0 ? "border-destructive bg-destructive/10 text-destructive" : "border-primary bg-primary/10 text-foreground"}
         onClick={() => setOpen((o) => !o)}>
         {word} · {LEVEL_LABELS[scale.indexOf(level)]}
       </Button>

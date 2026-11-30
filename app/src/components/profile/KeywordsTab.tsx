@@ -1,36 +1,66 @@
 import { useState } from "react"
-import { BOOST, PENALTY } from "@/lib/levels"
+import { BOOST, LEVEL_LABELS, PENALTY } from "@/lib/levels"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { Field, type TabProps } from "./AboutTab"
 import { KeywordChip } from "./KeywordChip"
+import { Pills } from "./Pills"
 
-function Cloud({ title, noun, sign, scale, form, update, disabled }: TabProps & {
-  title: string; noun: string; sign: 1 | -1; scale: number[]
-}) {
+const KIND_OPTIONS = [{ value: 1, label: "Boost" }, { value: -1, label: "Penalty" }]
+const HELP = {
+  Boost: "Type words you want ranked higher, like a skill or a city. Opportunities that mention them move up: a little, some or a lot.",
+  Penalty: "Type words you want ranked lower, like 'senior' or 'unpaid'. Opportunities that mention them move down.",
+}
+
+function Help({ name }: { name: keyof typeof HELP }) {
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button type="button" aria-label={`What is ${name}?`}
+            className="inline-flex size-4 items-center justify-center rounded-full border text-xs text-muted-foreground">?</button>
+        </TooltipTrigger>
+        <TooltipContent>{HELP[name]}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  )
+}
+
+/** Word + kind + level + Add. Returns nothing; the word box clears once the word is added. */
+function AddKeyword({ form, update, disabled }: TabProps) {
+  const [word, setWord] = useState("")
+  const [sign, setSign] = useState(1)
+  const [step, setStep] = useState(1)
   const [error, setError] = useState("")
-  const mine = form.keywords.filter((k) => (k.weight < 0 ? -1 : 1) === sign)
-  // Returns true when the word was added, so the caller knows to clear the box.
-  const add = (text: string) => {
-    const word = text.trim()
-    if (!word) return true
-    if (form.keywords.some((k) => k.word.toLowerCase() === word.toLowerCase())) {
-      setError(`${word} is already a keyword`)
-      return false
-    }
+  const text = word.trim()
+  const add = () => {
+    if (!text) return
+    if (form.keywords.some((k) => k.word.toLowerCase() === text.toLowerCase())) return setError(`${text} is already a keyword`)
     setError("")
-    update((f) => ({ ...f, keywords: [...f.keywords, { word, weight: scale[1] }] }))
-    return true
+    update((f) => ({ ...f, keywords: [...f.keywords, { word: text, weight: (sign === 1 ? BOOST : PENALTY)[step] }] }))
+    setWord("")
   }
   return (
-    <Field title={title}>
-      <Input aria-label={`Add ${noun} keyword`} placeholder="Add a keyword, press Enter" disabled={disabled}
-        onChange={() => setError("")}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.nativeEvent.isComposing) return
-          e.preventDefault()
-          if (add(e.currentTarget.value)) e.currentTarget.value = ""
-        }} />
+    <Field title="Add a keyword">
+      <div className="flex flex-wrap items-center gap-2">
+        <Input aria-label="New keyword" className="w-48" placeholder="A word, then pick a level" value={word} disabled={disabled}
+          onChange={(e) => { setWord(e.target.value); setError("") }}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); add() } }} />
+        <Pills<number> options={KIND_OPTIONS} value={sign} disabled={disabled} onChange={setSign} />
+        <Pills<number> options={LEVEL_LABELS.map((label, i) => ({ value: i, label }))} value={step} disabled={disabled} onChange={setStep} />
+        <Button type="button" size="sm" disabled={disabled || !text} onClick={add}>Add</Button>
+      </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    </Field>
+  )
+}
+
+function Cloud({ name, sign, form, update, disabled }: TabProps & { name: keyof typeof HELP; sign: 1 | -1 }) {
+  const scale = sign === 1 ? BOOST : PENALTY
+  const mine = form.keywords.filter((k) => (k.weight < 0 ? -1 : 1) === sign)
+  return (
+    <Field title={<span className="inline-flex items-center gap-1.5">{name} — show these {sign === 1 ? "higher" : "lower"}<Help name={name} /></span>}>
       <div className="flex flex-wrap gap-1.5">
         {mine.map((k) => (
           <KeywordChip key={k.word} word={k.word} weight={k.weight} scale={scale} disabled={disabled}
@@ -51,8 +81,9 @@ function Cloud({ title, noun, sign, scale, form, update, disabled }: TabProps & 
 export function KeywordsTab(props: TabProps) {
   return (
     <div className="flex flex-col gap-5">
-      <Cloud {...props} title="Boost — show these higher" noun="boost" sign={1} scale={BOOST} />
-      <Cloud {...props} title="Penalty — show these lower" noun="penalty" sign={-1} scale={PENALTY} />
+      <AddKeyword {...props} />
+      <Cloud {...props} name="Boost" sign={1} />
+      <Cloud {...props} name="Penalty" sign={-1} />
     </div>
   )
 }

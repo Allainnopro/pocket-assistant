@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import { expect, test } from "vitest"
@@ -33,26 +33,63 @@ test("boost and penalty clouds show each keyword with its level label", () => {
   expect(screen.getByRole("button", { name: "Senior · a lot" })).toBeTruthy()
 })
 
-test("adding a keyword starts at 'some' in its cloud", async () => {
-  const { form, user } = show()
-  await user.type(screen.getByLabelText("Add boost keyword"), " Python {Enter}")
-  await user.type(screen.getByLabelText("Add penalty keyword"), "Unpaid{Enter}")
-  expect(form().keywords.slice(-2)).toEqual([{ word: "Python", weight: 15 }, { word: "Unpaid", weight: -15 }])
+const word = () => screen.getByLabelText("New keyword")
+const pick = (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(screen.getByRole("button", { name }))
+
+test("the add step starts at Boost + some, both visibly selected", () => {
+  show()
+  expect(screen.getByRole("button", { name: "Boost" }).getAttribute("aria-pressed")).toBe("true")
+  expect(screen.getByRole("button", { name: "some", pressed: true })).toBeTruthy()
 })
 
-test("Enter while an IME is composing doesn't add the keyword", () => {
+test("Add is disabled until a word is typed", async () => {
+  const { form, user } = show()
+  const add = screen.getByRole("button", { name: "Add" })
+  expect(add).toBeDisabled()
+  await user.type(word(), "  ")
+  expect(add).toBeDisabled()
+  await user.type(word(), "Python")
+  await user.click(add)
+  expect(form().keywords.at(-1)).toEqual({ word: "Python", weight: 15 })
+  expect((word() as HTMLInputElement).value).toBe("")
+})
+
+test("a Penalty word at 'a lot' is stored as -30", async () => {
+  const { form, user } = show()
+  await user.type(word(), "Finance")
+  await pick(user, "Penalty")
+  await pick(user, "a lot")
+  await user.click(screen.getByRole("button", { name: "Add" }))
+  expect(form().keywords.at(-1)).toEqual({ word: "Finance", weight: -30 })
+})
+
+test("Enter in the word box also adds, but not while an IME is composing", () => {
   const { form } = show()
-  const input = screen.getByLabelText("Add boost keyword")
-  fireEvent.change(input, { target: { value: "Sài Gòn" } })
-  fireEvent.keyDown(input, { key: "Enter", isComposing: true })
+  fireEvent.change(word(), { target: { value: "Sài Gòn" } })
+  fireEvent.keyDown(word(), { key: "Enter", isComposing: true })
   expect(form().keywords).toHaveLength(3)
-  fireEvent.keyDown(input, { key: "Enter" })
+  fireEvent.keyDown(word(), { key: "Enter" })
   expect(form().keywords).toHaveLength(4)
+})
+
+test("Boost and Penalty each have a help bubble that opens on focus", async () => {
+  const { user } = show()
+  await user.tab()
+  screen.getByRole("button", { name: "What is Boost?" }).focus()
+  expect((await screen.findAllByText(/Type words you want ranked higher/))[0]).toBeTruthy()
+  screen.getByRole("button", { name: "What is Penalty?" }).focus()
+  expect((await screen.findAllByText(/Type words you want ranked lower/))[0]).toBeTruthy()
+})
+
+test("chips show their kind", () => {
+  show()
+  expect(screen.getByRole("button", { name: "AI · some" }).getAttribute("data-kind")).toBe("boost")
+  expect(screen.getByRole("button", { name: "Senior · a lot" }).getAttribute("data-kind")).toBe("penalty")
 })
 
 test("a word already in the other cloud is refused with the reason", async () => {
   const { form, user } = show()
-  await user.type(screen.getByLabelText("Add penalty keyword"), "ai{Enter}")
+  await user.type(word(), "ai{Enter}")
   expect(screen.getByRole("alert").textContent).toBe("ai is already a keyword")
   expect(form().keywords).toHaveLength(3)
 })
@@ -60,7 +97,7 @@ test("a word already in the other cloud is refused with the reason", async () =>
 test("the popover changes level, edits spellings, and removes the keyword", async () => {
   const { form, user } = show()
   await user.click(screen.getByRole("button", { name: "AI · some" }))
-  await user.click(screen.getByRole("button", { name: "a lot" }))
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "a lot" }))
   expect(form().keywords[0]).toEqual({ word: "AI", weight: 30 })
   await user.type(screen.getByLabelText("Also matches"), "ML{Enter}")
   expect(form().aliases.AI).toEqual(["artificial intelligence", "ML"])
@@ -73,7 +110,7 @@ test("an off-scale weight is kept unless its level pill is clicked", async () =>
   const { form, user } = show()
   await user.click(screen.getByRole("button", { name: "HCMC · some" }))
   expect(form().keywords[1].weight).toBe(10)
-  await user.click(screen.getByRole("button", { name: "some" }))
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "some" }))
   expect(form().keywords[1].weight).toBe(15)
 })
 

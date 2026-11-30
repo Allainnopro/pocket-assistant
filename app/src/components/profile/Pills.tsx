@@ -7,6 +7,16 @@ type Props<T> = { options: Option<T>[]; disabled: boolean } & (
   | { multiple: true; value: T[]; onChange: (value: T[]) => void }
 )
 
+/** An option button. Selected = filled with the accent; the fill survives `disabled` (offline), only dimmed. */
+export function ToggleButton({ selected, className, ...props }: { selected: boolean } & Omit<React.ComponentProps<typeof Button>, "variant" | "size">) {
+  return (
+    <Button type="button" size="sm" variant="outline" aria-pressed={selected} data-selected={selected} {...props}
+      className={cn(selected
+        ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground disabled:opacity-70"
+        : "text-muted-foreground", className)} />
+  )
+}
+
 /** A row of toggle buttons: pick one, or any number with `multiple`. */
 export function Pills<T extends string | number>(props: Props<T>) {
   const { options, disabled } = props
@@ -18,11 +28,9 @@ export function Pills<T extends string | number>(props: Props<T>) {
   return (
     <div className="flex flex-wrap gap-1.5">
       {options.map((o) => (
-        <Button key={String(o.value)} type="button" size="sm" variant="outline" disabled={disabled}
-          aria-pressed={selected(o.value)} onClick={() => pick(o.value)}
-          className={cn(selected(o.value) && "border-primary bg-primary/10 text-foreground")}>
+        <ToggleButton key={String(o.value)} selected={selected(o.value)} disabled={disabled} onClick={() => pick(o.value)}>
           {o.label}
-        </Button>
+        </ToggleButton>
       ))}
     </div>
   )

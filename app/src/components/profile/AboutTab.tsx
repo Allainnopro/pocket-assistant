@@ -9,7 +9,7 @@ export type TabProps = { form: ProfileFormData; update: (change: (f: ProfileForm
 const LEVELS = ["student", "intern", "fresher", "junior"]
 
 /** A heading and its controls. `group` (for a row of pills) lets a screen reader name the buttons by the heading. */
-export function Field({ title, group, children }: { title: string; group?: boolean; children: React.ReactNode }) {
+export function Field({ title, group, children }: { title: React.ReactNode; group?: boolean; children: React.ReactNode }) {
   const id = useId()
   return (
     <div role={group ? "group" : undefined} aria-labelledby={group ? id : undefined} className="flex flex-col gap-1.5">

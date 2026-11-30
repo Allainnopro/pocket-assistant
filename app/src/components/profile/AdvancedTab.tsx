@@ -8,6 +8,7 @@ import { toast } from "@/components/Toast"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Field, type TabProps } from "./AboutTab"
+import { ToggleButton } from "./Pills"
 import { TagInput } from "./TagInput"
 
 /** The whole profile.toml as text: the escape hatch for anything the form doesn't cover.
@@ -70,11 +71,10 @@ export function AdvancedTab({ form, update, disabled: offline, discard }: TabPro
         <TagInput label="Subject phrases to skip" placeholder="Add a phrase, press Enter" values={form.filter.drop_subject_patterns} disabled={disabled}
           onChange={(drop_subject_patterns) => update((f) => ({ ...f, filter: { ...f.filter, drop_subject_patterns } }))} />
       </Field>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={form.filter.drop_promotions} disabled={disabled}
-          onChange={(e) => update((f) => ({ ...f, filter: { ...f.filter, drop_promotions: e.target.checked } }))} />
+      <ToggleButton selected={form.filter.drop_promotions} disabled={disabled} className="self-start"
+        onClick={() => update((f) => ({ ...f, filter: { ...f.filter, drop_promotions: !f.filter.drop_promotions } }))}>
         Skip Gmail's Promotions tab
-      </label>
+      </ToggleButton>
       <RawEditor onSaved={discard} onDirty={setRawDirty} />
     </div>
   )

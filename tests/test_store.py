@@ -3,6 +3,7 @@
 Run: pytest
 """
 
+import re
 import sqlite3
 
 import pytest
@@ -375,3 +376,106 @@ def test_a_new_owner_sender_list_makes_the_kinds_outdated(tmp_path):
         assert store.kinds_outdated()
     finally:
         configure(KindSenders())
+
+
+# --- v10: universal kinds and places -----------------------------------------------------
+
+# (old location_scope, location text) -> (mode, country, home), spec 7.4
+V10_MAP = {
+    "hcmc": ("on_site", "VN", "HCMC"), "vietnam_other": ("on_site", "VN", None),
+    "remote_vietnam": ("remote", "VN", None), "remote_international": ("remote", None, None),
+    "abroad": ("on_site", "ZZ", None), "unknown": ("unknown", None, None),
+}
+V9_OPP = ("INSERT INTO opportunities (dedupe_key, base_key, kind, title, organizer, deadline, location, "
+          "location_scope, eligibility, prize_or_pay, url, relevance, score, why, flagged, source, first_message_id, "
+          "seen_count, first_seen_at, last_seen_at, digested_on, status, starred) "
+          "VALUES (?, ?, 'seminar', ?, 'Org', '2026-12-01', ?, ?, 'all', '$5', 'https://x.example.com', 50, 0, 'why', "
+          "1, 'devpost', ?, 3, '2026-10-01 00:00:00', '2026-10-02 00:00:00', '2026-10-03', 'applied', 1)")
+
+
+def v9_db(path, rows):
+    old = Store(path, migrations=MIGRATIONS[:9])
+    for i, (title, location, scope) in enumerate(rows, 1):
+        old.conn.execute(V9_OPP, (f"k{i}|d", f"k{i}", title, location, scope, f"m{i}"))
+        old.conn.execute("INSERT INTO sightings (opportunity_id, message_id) VALUES (?, ?)", (i, f"m{i}"))
+        old.conn.execute("INSERT INTO item_actions (opportunity_id, action) VALUES (?, 'star')", (i,))
+    old.conn.commit()
+    snap = [dict(r) for r in old.conn.execute("SELECT * FROM opportunities ORDER BY id")]
+    old.close()
+    return snap
+
+
+def test_v10_maps_old_scopes(tmp_path):
+    scopes = list(V10_MAP)
+    snap = v9_db(tmp_path / "a.db", [(f"T {s}", "Somewhere", s) for s in scopes])
+    store = Store(tmp_path / "a.db")
+    assert schema_version(store.conn) == len(MIGRATIONS) >= 10
+    got = [dict(r) for r in store.conn.execute("SELECT * FROM opportunities ORDER BY id")]
+    assert "location_scope" not in got[0]
+    for before, after in zip(snap, got):
+        assert (after["mode"], after["country"], after["home"]) == V10_MAP[before["location_scope"]]
+        assert after["region"] is None
+        for key, value in before.items():  # every other column, including id, is untouched
+            if key != "location_scope":
+                assert after[key] == value, key
+    assert store.conn.execute("SELECT COUNT(*) FROM sightings").fetchone()[0] == len(scopes)
+    assert [r[0] for r in store.conn.execute("SELECT opportunity_id FROM item_actions ORDER BY id")] == [1, 2, 3, 4, 5, 6]
+    assert {r[1] for r in store.conn.execute("PRAGMA index_list(opportunities)")} >= {"idx_opp_base", "idx_opp_rank"}
+
+
+def test_v10_checks_equal_the_code_lists(tmp_path):
+    from assistant.extraction import MODES
+    from assistant.models import OPPORTUNITY_KINDS
+
+    sql = Store(tmp_path / "a.db").conn.execute("SELECT sql FROM sqlite_master WHERE name = 'opportunities'").fetchone()[0]
+    for column, values in (("kind", OPPORTUNITY_KINDS), ("mode", MODES)):
+        listed = re.search(rf"{column} TEXT NOT NULL CHECK \({column} IN \(([^)]*)\)", sql).group(1)
+        assert re.findall(r"'([^']*)'", listed) == list(values)
+
+
+OLD_PROFILE = """
+[me]
+level = "student"
+interests = ["machine learning", "LLM apps", "web development"]
+open_to = ["hackathon", "ideathon", "competition", "internship", "uni_notice", "seminar"]
+[location]
+home = "HCMC"
+outside_home = -30
+remote_ok = "vietnam"
+[boost]
+AI = 15
+HCMC = 10
+Internship = 15
+[penalize]
+Sales = -20
+Senior = -30
+[aliases]
+HCMC = ["Ho Chi Minh City", "TP.HCM", "Saigon"]
+Internship = ["intern"]
+"""
+
+# (title, location, old scope) -> the score the pre-migration code gave with OLD_PROFILE (relevance is 50)
+OLD_SCORES = [
+    ("Backend Developer", "Thu Duc", "hcmc", 60),                 # +10 at home
+    ("Backend Developer", "Hanoi", "vietnam_other", 20),          # -30
+    ("Backend Developer", "Berlin", "abroad", 20),                # -30
+    ("Backend Developer", None, "remote_international", 20),      # -30: remote_ok is "vietnam"
+    ("Backend Developer", None, "remote_vietnam", 50),
+    ("Backend Developer", None, "unknown", 50),
+    ("Backend Developer", "TP.HCM", "unknown", 60),               # an HCMC spelling in the text still counts
+    ("Senior AI Intern", "Thu Duc", "hcmc", 60),                  # +15 +15 -30 +10, keywords unchanged
+    ("Sales Role", "Hanoi", "vietnam_other", 0),                  # -20 -30
+]
+
+
+def test_v10_scores_unchanged(tmp_path):
+    from assistant.profile import load_profile
+    from assistant.rank import score
+    from assistant.store import opportunity_from_row
+
+    (tmp_path / "profile.toml").write_text(OLD_PROFILE, encoding="utf-8")
+    profile = load_profile(tmp_path / "profile.toml")
+    v9_db(tmp_path / "a.db", [(t, loc, scope) for t, loc, scope, _ in OLD_SCORES])
+    store = Store(tmp_path / "a.db")
+    for row, (*_, expected) in zip(store.conn.execute("SELECT * FROM opportunities ORDER BY id").fetchall(), OLD_SCORES):
+        assert score(opportunity_from_row(row), profile)[0] == expected, (row["title"], row["location"], row["mode"])

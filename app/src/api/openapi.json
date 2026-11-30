@@ -1434,9 +1434,42 @@
             ],
             "title": "Location"
           },
-          "location_scope": {
+          "mode": {
             "type": "string",
-            "title": "Location Scope"
+            "title": "Mode"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "home": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home"
           },
           "score": {
             "type": "integer",
@@ -1530,7 +1563,10 @@
           "organizer",
           "deadline",
           "location",
-          "location_scope",
+          "mode",
+          "country",
+          "region",
+          "home",
           "score",
           "why",
           "seen_count",
@@ -1621,9 +1657,42 @@
             ],
             "title": "Location"
           },
-          "location_scope": {
+          "mode": {
             "type": "string",
-            "title": "Location Scope"
+            "title": "Mode"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "home": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home"
           },
           "score": {
             "type": "integer",
@@ -1677,7 +1746,10 @@
           "organizer",
           "deadline",
           "location",
-          "location_scope",
+          "mode",
+          "country",
+          "region",
+          "home",
           "score",
           "why",
           "seen_count",

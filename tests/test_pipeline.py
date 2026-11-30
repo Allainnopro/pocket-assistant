@@ -35,7 +35,7 @@ def add_mail(store, message_id, subject="3 new jobs for you", body=BODY, source=
 
 def item(**changes):
     base = dict(kind="internship", title="AI Engineer Intern", organizer="Example Robotics",
-                deadline="2026-11-20", location="Thu Duc, HCMC", location_scope="hcmc",
+                deadline="2026-11-20", location="Thu Duc, HCMC", mode="on_site", country="VN", region=None, home="HCMC",
                 eligibility="Students", prize_or_pay=None, url="https://jobs.example.com/view/1001",
                 why="An AI internship in HCMC.", relevance=85)
     return {**base, **changes}
@@ -85,7 +85,7 @@ def store(tmp_path):
 def test_a_job_alert_becomes_one_opportunity_per_item(store):
     add_mail(store, "m1")
     second = item(title="Data Intern", organizer="Sample Analytics", location="Hanoi",
-                  location_scope="vietnam_other", url="https://jobs.example.com/view/1002", relevance=70)
+                  mode="on_site", country="VN", region=None, home=None, url="https://jobs.example.com/view/1002", relevance=70)
     report, lines = run(store, FakeLLM(reply([item(), second])))
     assert [o["title"] for o in opportunities(store)] == ["AI Engineer Intern", "Data Intern"]
     assert (mail(store)["status"], mail(store)["body_text"]) == ("extracted", "")  # body purged with the save
@@ -468,10 +468,10 @@ def crash_on(monkeypatch, subject):
 
     real = pipeline.to_opportunity
 
-    def boom(found, email, flagged=False):
+    def boom(found, email, flagged=False, homes=()):
         if email.subject == subject:
             raise RuntimeError("our bug")
-        return real(found, email, flagged)
+        return real(found, email, flagged, homes)
 
     monkeypatch.setattr(pipeline, "to_opportunity", boom)
 

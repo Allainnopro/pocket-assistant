@@ -160,7 +160,8 @@ def show_opportunities(cfg: Config, top: int, now_utc=None) -> list:
     for (value, parts), r in ranked:
         flag = "  [its email addressed the AI]" if r["flagged"] else ""
         print(f"{value:>3}  {r['kind']:<11} {r['title'][:60]}{flag}")
-        place = f"{r['location']} [{r['location_scope']}]" if r["location"] else f"[{r['location_scope']}]"
+        tag = f"[{r['mode']} {r['country'] or '-'}]"
+        place = f"{r['location']} {tag}" if r["location"] else tag
         print(f"     {r['organizer'] or 'organizer unknown'} | {place} | {r['deadline'] or 'no deadline'}"
               f" | seen {r['seen_count']}x | {r['source']}")
         print(f"     {explain(parts)}")
@@ -333,7 +334,7 @@ def llm_smoke(cfg: Config, llm=None, now_utc=None, shape: str = "tool", record: 
         print(f"  {len(result.value.items)} item(s), instructions_to_ai_detected={result.value.instructions_to_ai_detected}")
         for item in result.value.items:
             print(f"  - {item.kind:<12} {item.title[:50]:<50} {item.deadline or 'no deadline'} "
-                  f"{item.location_scope} relevance {item.relevance}")
+                  f"{item.mode} {item.country or '-'} relevance {item.relevance}")
     elif result.outcome == "invalid":
         print(f"  the reply didn't fit the schema: {result.problem}")
         print(f"  it began: {reply.text[:200]!r}")

@@ -22,7 +22,7 @@ NEW_TODAY = "first_seen_at >= :start AND first_seen_at < :end"  # today's HCMC d
 TABS = {"for_you": FOR_YOU, "all": OPEN, "starred": "starred = 1", "applied": "status = 'applied'",
         "dismissed": "status = 'dismissed'"}
 BEST_FIRST = "score DESC, deadline IS NULL, deadline, last_seen_at DESC, id"
-ROW_COLUMNS = ("id, kind, title, organizer, deadline, location, location_scope, score, why, seen_count, starred, "
+ROW_COLUMNS = ("id, kind, title, organizer, deadline, location, mode, country, region, home, score, why, seen_count, starred, "
                "status, url, flagged, source, first_seen_at")
 
 
@@ -33,7 +33,10 @@ class OpportunityRow(BaseModel):
     organizer: str | None
     deadline: str | None
     location: str | None
-    location_scope: str
+    mode: str
+    country: str | None
+    region: str | None
+    home: str | None
     score: int
     why: str
     seen_count: int

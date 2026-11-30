@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from test_rank import PROFILE, opp
 
-from assistant.extraction import LOCATION_SCOPES
+from assistant.extraction import MODES
 from assistant.models import OPPORTUNITY_KINDS
 from assistant.rank import score
 from assistant.store import Store
@@ -40,17 +40,17 @@ def test_the_table_accepts_exactly_the_kinds_and_locations_the_model_can_return(
     store = Store(tmp_path / "a.db")
     for i, kind in enumerate(OPPORTUNITY_KINDS):
         save(store, opp(kind=kind, title=f"kind {i}"))
-    for i, scope in enumerate(LOCATION_SCOPES):
-        save(store, opp(location_scope=scope, title=f"scope {i}"))
-    assert len(rows(store)) == len(OPPORTUNITY_KINDS) + len(LOCATION_SCOPES)
-    for column, bad in (("kind", "party"), ("location_scope", "moon")):
+    for i, mode in enumerate(MODES):
+        save(store, opp(mode=mode, title=f"mode {i}"))
+    assert len(rows(store)) == len(OPPORTUNITY_KINDS) + len(MODES)
+    for column, bad in (("kind", "party"), ("mode", "moon")):
         with pytest.raises(sqlite3.IntegrityError):
             store.conn.execute(f"UPDATE opportunities SET {column} = ? WHERE id = 1", (bad,))
 
 
 def test_a_new_opportunity_is_stored_with_its_score(tmp_path):
     store = Store(tmp_path / "a.db")
-    assert save(store, opp(title="AI Engineer", location_scope="hcmc")) == (1, False)
+    assert save(store, opp(title="AI Engineer", mode="on_site", country="VN", home="HCMC")) == (1, False)
     (row,) = rows(store)
     # relevance 50 + AI 20 + at home (HCMC) 20
     assert (row["score"], row["seen_count"], row["status"], row["first_message_id"]) == (90, 1, "active", "m1")
@@ -190,8 +190,8 @@ def test_opportunities_lists_open_ones_best_first_with_the_reasons(cfg, capsys):
     from assistant.cli import show_opportunities
 
     store = Store(cfg.db_path)
-    save(store, opp(title="AI Intern", location_scope="hcmc", url="https://a.example.com"), "m1", flagged=True)
-    save(store, opp(title="Backend Developer", location_scope="vietnam_other", location="Hanoi"), "m2")
+    save(store, opp(title="AI Intern", mode="on_site", country="VN", home="HCMC", url="https://a.example.com"), "m1", flagged=True)
+    save(store, opp(title="Backend Developer", mode="on_site", country="VN", location="Hanoi"), "m2")
     save(store, opp(title="Closed Hackathon", kind="hackathon", deadline="2026-10-15"), "m3")
     store.close()
     ranked = show_opportunities(cfg, top=10, now_utc=NOW)
@@ -199,7 +199,7 @@ def test_opportunities_lists_open_ones_best_first_with_the_reasons(cfg, capsys):
     assert [r["title"] for _, r in ranked] == ["AI Intern", "Backend Developer"]  # yesterday's deadline is gone
     # profile.example.toml: AI +15, Internship +15, HCMC +10 at home, -30 outside it
     assert "relevance 50, +15 AI, +15 Internship, +10 at home (HCMC)" in out
-    assert "relevance 50, -30 elsewhere in Vietnam" in out
+    assert "relevance 50, -30 elsewhere in VN" in out
     assert "[its email addressed the AI]" in out and "https://a.example.com" in out
 
 

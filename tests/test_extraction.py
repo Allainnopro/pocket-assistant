@@ -226,6 +226,14 @@ def test_a_home_hint_that_is_not_a_current_home_is_dropped():
     assert to_opportunity(_item(home="HCMC"), SYNTHETIC_EMAIL).home is None
 
 
+def test_the_home_hint_matches_a_home_in_any_case_and_stores_the_profile_name():
+    assert to_opportunity(_item(home="hcmc"), SYNTHETIC_EMAIL, homes=("HCMC",)).home == "HCMC"
+
+
+def test_uk_is_gb():
+    assert to_opportunity(_item(country="uk"), SYNTHETIC_EMAIL).country == "GB"
+
+
 def test_the_prompt_sends_levels_homes_and_remote_ok_only_as_facts(profile):
     prompt = system_prompt(profile)
     facts = json.loads(prompt[prompt.index('{"homes"'):].splitlines()[0])

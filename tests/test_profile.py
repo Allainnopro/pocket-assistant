@@ -200,6 +200,12 @@ def test_old_shape_converts(tmp_path):
     assert p.aliases["HCMC"] == ("Saigon",)
 
 
+def test_old_home_weight_is_found_whatever_the_case(tmp_path):
+    p = _load(tmp_path, '[location]\nhome = "HCMC"\nremote_ok = "anywhere"\n[boost]\nhcmc = 10\nAI = 15\n')
+    assert p.homes == (Home("HCMC", "", 10, "city"),)
+    assert p.boost == {"AI": 15}
+
+
 def test_old_home_without_vietnam_has_blank_country(tmp_path):
     p = _load(tmp_path, '[location]\nhome = "Paris"\nremote_ok = "anywhere"\n')
     assert p.homes == (Home("Paris", "", 0, "city"),)

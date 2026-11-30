@@ -208,6 +208,11 @@ def test_the_home_hint_picks_that_home():
     assert weight(mode="on_site", country="AU", home="Sydney") == ("at home (Sydney)", 5)
 
 
+def test_a_stored_home_hint_matches_a_home_in_any_case():
+    lower = replace(HOMES, homes=(Home("hcmc", "VN", 10),))
+    assert weight(mode="on_site", country="AU", home="HCMC", profile=lower) == ("at home (hcmc)", 10)
+
+
 def test_location_text_finds_a_home_only_when_the_mode_is_unknown():
     assert weight(mode="unknown", location="Saigon office") == ("at home (HCMC, from the location text)", 10)
     for mode in ("on_site", "hybrid"):

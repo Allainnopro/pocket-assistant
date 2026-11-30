@@ -8,6 +8,7 @@ export type Index<T> = Row<T>[]
 /** Same folding as the engine's textnorm.fold: no accents, lowercase, đ -> d. */
 export function foldText(s: string): string {
   return s
+    .normalize("NFKC")
     .replace(/[Đđ]/g, "d")
     .normalize("NFD")
     .replace(/\p{M}/gu, "")

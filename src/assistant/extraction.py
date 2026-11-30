@@ -32,6 +32,7 @@ from .llm import LlmRequest, output_schema
 from .models import OPPORTUNITY_KINDS
 from .profile import Home, Profile
 from .rank import Opportunity
+from .textnorm import fold
 
 MODES = ("on_site", "remote", "hybrid", "unknown")
 EXTRACT_MAX_TOKENS = 4_000
@@ -380,6 +381,7 @@ def email_for_model(row) -> EmailForModel:
 
 def _country(value: str | None) -> str | None:
     code = (value or "").strip().upper()
+    code = "GB" if code == "UK" else code  # the one common code that is not ISO 3166
     return code if re.fullmatch(r"[A-Z]{2}", code) else None
 
 
@@ -402,7 +404,7 @@ def to_opportunity(item: Item, email: EmailForModel, flagged: bool = False,
         mode=item.mode,
         country=_country(item.country),
         region=clean(item.region),
-        home=item.home if item.home in homes else None,
+        home=next((h for h in homes if item.home and fold(h) == fold(item.home)), None),
         eligibility=clean(item.eligibility),
         prize_or_pay=clean(item.prize_or_pay),
         url=keep_url(item.url, email.subject, email.body),

@@ -6,6 +6,10 @@ test("foldText removes accents, case and đ", () => {
   expect(foldText("SÀI GÒN")).toBe("sai gon")
 })
 
+test("foldText folds full-width letters like the engine", () => {
+  expect(foldText("ＡＩ")).toBe("ai")
+})
+
 test("every query word must start a word of one key; empty query finds nothing", () => {
   const index = makeIndex([{ item: "a", keys: ["Ho Chi Minh City"] }, { item: "b", keys: ["Chicago"] }])
   expect(searchIndex(index, "chi min")).toEqual(["a"])

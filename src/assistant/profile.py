@@ -159,7 +159,10 @@ def _homes(location: dict, boost: dict[str, int], old_country: str) -> tuple[Hom
         raise ConfigError("[location] has both home and homes; keep only the [[location.homes]] tables")
     if "home" in location:
         name = _str(location["home"], "[location] home")
-        return (Home(name, old_country, boost.pop(name, 0)),) if name else ()
+        if not name:
+            return ()
+        key = next((k for k in boost if fold(k) == fold(name)), None)
+        return (Home(name, old_country, boost.pop(key, 0) if key is not None else 0),)
     tables = location.get("homes", [])
     if not isinstance(tables, list) or not all(isinstance(t, dict) for t in tables):
         raise ConfigError("[location] homes must be [[location.homes]] tables, each with name, country, weight, area")

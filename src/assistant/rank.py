@@ -190,9 +190,8 @@ def _home_of(opp: Opportunity, profile: Profile) -> tuple[Home, str] | None:
     old rule did); for on-site/hybrid, a region home named in the region text, then a
     whole-country home in the item's country. Location text alone never makes an
     on-site item "at home": "Hanoi office, TP.HCM candidates welcome" is not at HCMC."""
-    by_name = {h.name: h for h in profile.homes}
-    if opp.home in by_name:
-        return by_name[opp.home], ""
+    if opp.home and (hinted := next((h for h in profile.homes if fold(h.name) == fold(opp.home)), None)):
+        return hinted, ""
     if opp.mode == "unknown":
         text = _text(" ".join(t for t in (opp.location, opp.region) if t))
         return next(((h, ", from the location text") for h in profile.homes if _mentions(h.name, profile, text)), None)

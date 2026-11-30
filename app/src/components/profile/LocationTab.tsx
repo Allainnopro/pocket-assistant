@@ -35,11 +35,12 @@ function AddHome({ form, update, disabled }: TabProps) {
   }
   // A place is blocked when its name equals a home or a keyword (the engine refuses both): find its rows by searching for those names
   const taken = [...form.homes.map((h) => h.name), ...form.keywords.map((k) => k.word)]
+  const takenKey = taken.join("\u0000")
   const chosen = useMemo(() => {
     if (!index) return []
     const names = new Set(taken.map(foldText))
     return taken.flatMap((n) => searchIndex(index, n, 50).filter((p) => names.has(foldText(p.n))).map(label))
-  }, [index, form.homes, form.keywords, countries])
+  }, [index, takenKey, countries])
 
   const add = () => {
     if (!picked || !level) return

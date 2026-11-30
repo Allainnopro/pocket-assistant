@@ -8,11 +8,13 @@ import threading
 
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from ..errors import ConfigError
-from ..profile import load_profile
-from .api_deps import Authorized, Ctx
+from ..models import OPPORTUNITY_KINDS
+from ..profile import load_profile, profile_dict, profile_toml
+from ..textnorm import fold
+from .api_deps import ApiContext, Authorized, Ctx
 from .backup import backup_folder, latest
 from .events import PROFILE_CHANGED
 
@@ -24,6 +26,40 @@ _writing = threading.Lock()  # one fixed staged name: two PUTs at once must not 
 
 class ProfileText(BaseModel):
     text: str
+
+
+class Keyword(BaseModel):
+    word: str
+    weight: int  # > 0 boosts, < 0 penalizes
+
+    @field_validator("weight")
+    @classmethod
+    def _not_zero(cls, weight: int) -> int:
+        if weight == 0:
+            raise ValueError("a keyword's weight can't be 0")
+        return weight
+
+
+class ProfileFilter(BaseModel):
+    drop_sender_domains: list[str]
+    drop_subject_patterns: list[str]
+    drop_promotions: bool
+
+
+class ProfileFormIn(BaseModel):
+    level: str
+    interests: list[str]
+    open_to: list[str]
+    home: str
+    outside_home: int
+    remote_ok: str
+    keywords: list[Keyword]
+    aliases: dict[str, list[str]]
+    filter: ProfileFilter
+
+
+class ProfileForm(ProfileFormIn):
+    all_kinds: list[str]
 
 
 @router.get("/api/backup/latest", response_class=FileResponse)
@@ -55,7 +91,12 @@ def read_profile(_: Authorized, ctx: Ctx) -> ProfileText:
 
 @router.put("/api/profile/text")
 def write_profile(body: ProfileText, _: Authorized, ctx: Ctx) -> ProfileText:
-    data = body.text.encode("utf-8")
+    _save_profile_text(ctx, body.text)
+    return body
+
+
+def _save_profile_text(ctx: ApiContext, text: str) -> None:
+    data = text.encode("utf-8")
     if len(data) > MAX_PROFILE_BYTES:
         raise HTTPException(413, "profile.toml can be at most 64 KB.")
     target = ctx.cfg.profile_path
@@ -71,4 +112,31 @@ def write_profile(body: ProfileText, _: Authorized, ctx: Ctx) -> ProfileText:
         finally:
             staged.unlink(missing_ok=True)
     ctx.bus.publish(PROFILE_CHANGED, {})
-    return body
+
+
+def _form(ctx: ApiContext) -> ProfileForm:
+    try:
+        profile = load_profile(ctx.cfg.profile_path)
+    except ConfigError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    return ProfileForm(**profile_dict(profile), all_kinds=list(OPPORTUNITY_KINDS))
+
+
+@router.get("/api/profile")
+def read_profile_form(_: Authorized, ctx: Ctx) -> ProfileForm:
+    return _form(ctx)
+
+
+@router.put("/api/profile")
+def write_profile_form(body: ProfileFormIn, _: Authorized, ctx: Ctx) -> ProfileForm:
+    data = body.model_dump()
+    data["home"] = data["home"].strip()  # load_profile strips too; aliases must match the stripped name
+    for k in data["keywords"]:
+        k["word"] = k["word"].strip()
+    seen: set[str] = set()
+    for k in data["keywords"]:
+        if fold(k["word"]) in seen:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{k['word']} is listed twice; keep it in one place.")
+        seen.add(fold(k["word"]))
+    _save_profile_text(ctx, profile_toml(data))
+    return _form(ctx)

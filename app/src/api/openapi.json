@@ -748,6 +748,60 @@
           }
         }
       }
+    },
+    "/api/profile": {
+      "get": {
+        "summary": "Read Profile Form",
+        "operationId": "read_profile_form_api_profile_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileForm"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Write Profile Form",
+        "operationId": "write_profile_form_api_profile_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileFormIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileForm"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1250,6 +1304,24 @@
         ],
         "title": "ItemsReport"
       },
+      "Keyword": {
+        "properties": {
+          "word": {
+            "type": "string",
+            "title": "Word"
+          },
+          "weight": {
+            "type": "integer",
+            "title": "Weight"
+          }
+        },
+        "type": "object",
+        "required": [
+          "word",
+          "weight"
+        ],
+        "title": "Keyword"
+      },
       "NeedsAction": {
         "properties": {
           "message_id": {
@@ -1655,6 +1727,177 @@
           "key"
         ],
         "title": "PairResponse"
+      },
+      "ProfileFilter": {
+        "properties": {
+          "drop_sender_domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Drop Sender Domains"
+          },
+          "drop_subject_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Drop Subject Patterns"
+          },
+          "drop_promotions": {
+            "type": "boolean",
+            "title": "Drop Promotions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "drop_sender_domains",
+          "drop_subject_patterns",
+          "drop_promotions"
+        ],
+        "title": "ProfileFilter"
+      },
+      "ProfileForm": {
+        "properties": {
+          "level": {
+            "type": "string",
+            "title": "Level"
+          },
+          "interests": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Interests"
+          },
+          "open_to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Open To"
+          },
+          "home": {
+            "type": "string",
+            "title": "Home"
+          },
+          "outside_home": {
+            "type": "integer",
+            "title": "Outside Home"
+          },
+          "remote_ok": {
+            "type": "string",
+            "title": "Remote Ok"
+          },
+          "keywords": {
+            "items": {
+              "$ref": "#/components/schemas/Keyword"
+            },
+            "type": "array",
+            "title": "Keywords"
+          },
+          "aliases": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Aliases"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/ProfileFilter"
+          },
+          "all_kinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "All Kinds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "level",
+          "interests",
+          "open_to",
+          "home",
+          "outside_home",
+          "remote_ok",
+          "keywords",
+          "aliases",
+          "filter",
+          "all_kinds"
+        ],
+        "title": "ProfileForm"
+      },
+      "ProfileFormIn": {
+        "properties": {
+          "level": {
+            "type": "string",
+            "title": "Level"
+          },
+          "interests": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Interests"
+          },
+          "open_to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Open To"
+          },
+          "home": {
+            "type": "string",
+            "title": "Home"
+          },
+          "outside_home": {
+            "type": "integer",
+            "title": "Outside Home"
+          },
+          "remote_ok": {
+            "type": "string",
+            "title": "Remote Ok"
+          },
+          "keywords": {
+            "items": {
+              "$ref": "#/components/schemas/Keyword"
+            },
+            "type": "array",
+            "title": "Keywords"
+          },
+          "aliases": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Aliases"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/ProfileFilter"
+          }
+        },
+        "type": "object",
+        "required": [
+          "level",
+          "interests",
+          "open_to",
+          "home",
+          "outside_home",
+          "remote_ok",
+          "keywords",
+          "aliases",
+          "filter"
+        ],
+        "title": "ProfileFormIn"
       },
       "ProfileSummary": {
         "properties": {

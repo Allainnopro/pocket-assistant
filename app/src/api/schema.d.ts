@@ -328,6 +328,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Profile Form */
+        get: operations["read_profile_form_api_profile_get"];
+        /** Write Profile Form */
+        put: operations["write_profile_form_api_profile_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -490,6 +508,13 @@ export interface components {
             /** Weeks */
             weeks: components["schemas"]["Week"][];
         };
+        /** Keyword */
+        Keyword: {
+            /** Word */
+            word: string;
+            /** Weight */
+            weight: number;
+        };
         /** NeedsAction */
         NeedsAction: {
             /** Message Id */
@@ -613,6 +638,61 @@ export interface components {
             device_id: number;
             /** Key */
             key: string;
+        };
+        /** ProfileFilter */
+        ProfileFilter: {
+            /** Drop Sender Domains */
+            drop_sender_domains: string[];
+            /** Drop Subject Patterns */
+            drop_subject_patterns: string[];
+            /** Drop Promotions */
+            drop_promotions: boolean;
+        };
+        /** ProfileForm */
+        ProfileForm: {
+            /** Level */
+            level: string;
+            /** Interests */
+            interests: string[];
+            /** Open To */
+            open_to: string[];
+            /** Home */
+            home: string;
+            /** Outside Home */
+            outside_home: number;
+            /** Remote Ok */
+            remote_ok: string;
+            /** Keywords */
+            keywords: components["schemas"]["Keyword"][];
+            /** Aliases */
+            aliases: {
+                [key: string]: string[];
+            };
+            filter: components["schemas"]["ProfileFilter"];
+            /** All Kinds */
+            all_kinds: string[];
+        };
+        /** ProfileFormIn */
+        ProfileFormIn: {
+            /** Level */
+            level: string;
+            /** Interests */
+            interests: string[];
+            /** Open To */
+            open_to: string[];
+            /** Home */
+            home: string;
+            /** Outside Home */
+            outside_home: number;
+            /** Remote Ok */
+            remote_ok: string;
+            /** Keywords */
+            keywords: components["schemas"]["Keyword"][];
+            /** Aliases */
+            aliases: {
+                [key: string]: string[];
+            };
+            filter: components["schemas"]["ProfileFilter"];
         };
         /** ProfileSummary */
         ProfileSummary: {
@@ -1310,6 +1390,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProfileText"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_profile_form_api_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileForm"];
+                };
+            };
+        };
+    };
+    write_profile_form_api_profile_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileFormIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileForm"];
                 };
             };
             /** @description Validation Error */

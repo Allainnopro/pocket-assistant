@@ -11,6 +11,7 @@ from api_helpers import PASSWORD, Api, bearer
 
 from assistant.engine import api_admin
 from assistant.engine.backup import backup_folder, make_backup
+from assistant.models import OPPORTUNITY_KINDS
 
 ORIGIN = {"Origin": "http://tauri.localhost"}
 
@@ -153,4 +154,132 @@ def test_two_puts_at_once_cannot_install_an_unvalidated_text(tmp_path, monkeypat
     b.join(10)
     assert out["a"].status_code == 200 and out["b"].status_code == 400
     assert api.cfg.profile_path.read_bytes().decode() == good
+    api.close()
+
+
+def form_of(api, key):
+    form = api.client.get("/api/profile", headers=bearer(key)).json()
+    form.pop("all_kinds")
+    return form
+
+
+def test_get_profile_returns_the_form_and_all_kinds(tmp_path):
+    api, key = make_api(tmp_path)
+    r = api.client.get("/api/profile", headers=bearer(key))
+    assert r.status_code == 200
+    assert r.json()["level"] == "student" and r.json()["all_kinds"] == list(OPPORTUNITY_KINDS)
+    api.close()
+
+
+def test_put_profile_saves_and_sends_profile_changed(tmp_path):
+    api, key = make_api(tmp_path)
+    events = api.bus.subscribe()
+    form = form_of(api, key)
+    form["level"] = "intern"
+    r = api.client.put("/api/profile", json=form, headers=bearer(key))
+    assert r.status_code == 200 and r.json()["level"] == "intern" and r.json()["all_kinds"]
+    assert 'level = "intern"' in api.cfg.profile_path.read_text(encoding="utf-8")
+    assert events.get_nowait()["kind"] == "profile_changed"
+    api.close()
+
+
+def test_put_profile_with_a_word_in_both_lists_is_refused(tmp_path):
+    api, key = make_api(tmp_path)
+    before = api.cfg.profile_path.read_bytes()
+    form = form_of(api, key)
+    form["keywords"] = [{"word": "AI", "weight": 15}, {"word": "AI", "weight": -5}]
+    r = api.client.put("/api/profile", json=form, headers=bearer(key))
+    assert r.status_code == 400 and "AI is listed twice" in r.json()["detail"]
+    assert api.cfg.profile_path.read_bytes() == before
+    api.close()
+
+
+def test_duplicate_words_are_found_ignoring_case(tmp_path):
+    api, key = make_api(tmp_path)
+    form = form_of(api, key)
+    form["keywords"] = [{"word": "AI", "weight": 15}, {"word": "ai", "weight": -5}]
+    r = api.client.put("/api/profile", json=form, headers=bearer(key))
+    assert r.status_code == 400 and "ai is listed twice" in r.json()["detail"]
+    api.close()
+
+
+def test_put_profile_with_a_bad_shape_is_422(tmp_path):
+    api, key = make_api(tmp_path)
+    form = form_of(api, key)
+    form["keywords"] = [{"word": "AI", "weight": "lots"}]
+    assert api.client.put("/api/profile", json=form, headers=bearer(key)).status_code == 422
+    form["keywords"] = [{"word": "AI", "weight": 0}]
+    assert api.client.put("/api/profile", json=form, headers=bearer(key)).status_code == 422
+    api.close()
+
+
+def test_put_profile_with_an_unknown_kind_is_400(tmp_path):
+    api, key = make_api(tmp_path)
+    form = form_of(api, key)
+    form["open_to"] = ["party"]
+    r = api.client.put("/api/profile", json=form, headers=bearer(key))
+    assert r.status_code == 400 and "party" in r.json()["detail"]
+    api.close()
+
+
+def test_put_profile_over_the_size_limit_is_413(tmp_path):
+    api, key = make_api(tmp_path)
+    form = form_of(api, key)
+    form["interests"] = ["x" * 70_000]
+    assert api.client.put("/api/profile", json=form, headers=bearer(key)).status_code == 413
+    api.close()
+
+
+def test_get_profile_on_a_broken_file_is_422(tmp_path):
+    api, key = make_api(tmp_path)
+    api.cfg.profile_path.write_text("level = [", encoding="utf-8")
+    r = api.client.get("/api/profile", headers=bearer(key))
+    assert r.status_code == 422 and "not valid TOML" in r.json()["detail"]
+    api.close()
+
+
+def test_a_padded_home_keeps_its_aliases(tmp_path):
+    api, key = make_api(tmp_path)
+    form = form_of(api, key)
+    form["home"] = " HCMC "
+    form["aliases"] = {"HCMC": ["Sài Gòn"]}
+    r = api.client.put("/api/profile", json=form, headers=bearer(key))
+    assert r.status_code == 200 and r.json()["home"] == "HCMC" and r.json()["aliases"] == {"HCMC": ["Sài Gòn"]}
+    api.close()
+
+
+def test_text_and_form_saves_share_the_lock(tmp_path, monkeypatch):
+    api, key = make_api(tmp_path)
+    form = form_of(api, key)
+    entered, release, first = threading.Event(), threading.Event(), []
+    real = api_admin.load_profile
+
+    def held(path):
+        result = real(path)
+        if not first:
+            first.append(1)
+            entered.set()
+            assert release.wait(10)
+        return result
+
+    monkeypatch.setattr(api_admin, "load_profile", held)
+    out = {}
+
+    def put_form():
+        out["a"] = api.client.put("/api/profile", json=form, headers=bearer(key))
+
+    def put_text():
+        out["b"] = api.client.put("/api/profile/text", json={"text": "interests = ["}, headers=bearer(key))
+
+    a = threading.Thread(target=put_form)
+    a.start()
+    assert entered.wait(10)
+    b = threading.Thread(target=put_text)
+    b.start()
+    b.join(1)
+    release.set()
+    a.join(10)
+    b.join(10)
+    assert out["a"].status_code == 200 and out["b"].status_code == 400
+    assert api.cfg.profile_path.read_text(encoding="utf-8").startswith("[me]")
     api.close()

@@ -274,3 +274,48 @@ test("a missing profile.toml gets an empty raw editor", async () => {
   fireEvent.change(box, { target: { value: TOML } })
   expect(saveButton()).toBeEnabled()
 })
+
+test("a raw save drops a refused form edit so it can't overwrite the file later", async () => {
+  const user = userEvent.setup()
+  const { calls } = render(settings(), {
+    "/api/profile": (_u: URL, r: Request) => (r.method === "PUT" ? Response.json({ detail: "same word twice" }, { status: 400 }) : FORM),
+    "/api/profile/text": async (_u: URL, r: Request) => (r.method === "PUT" ? await r.json() : { text: TOML }),
+  })
+  await user.click(await screen.findByRole("button", { name: "job" }))
+  expect(await screen.findByText("Couldn't save: same word twice", {}, { timeout: 3000 })).toBeInTheDocument()
+  const box = await editor()
+  fireEvent.change(box, { target: { value: INTERN } })
+  fireEvent.click(saveButton())
+  await waitFor(() => expect(screen.queryByText("Couldn't save: same word twice")).toBeNull())
+  await user.click(screen.getByRole("tab", { name: "About you" }))
+  expect(screen.getByRole("button", { name: "job" })).toHaveAttribute("aria-pressed", "false") // the engine's values again
+  const formPuts = () => calls.filter((c) => c.method === "PUT" && new URL(c.url).pathname === "/api/profile")
+  expect(formPuts()).toHaveLength(1)
+})
+
+test("unsaved raw text disables the filter controls until saved or undone", async () => {
+  render(settings(), { "/api/profile/text": { text: TOML } })
+  const box = await editor()
+  fireEvent.change(box, { target: { value: TOML + "x" } })
+  expect(screen.getByLabelText("Blocked sender domains")).toBeDisabled()
+  expect(screen.getByRole("checkbox", { name: "Skip Gmail's Promotions tab" })).toBeDisabled()
+  expect(screen.getByText("Save or undo the raw edit first")).toBeInTheDocument()
+  fireEvent.change(box, { target: { value: TOML } })
+  expect(screen.getByLabelText("Blocked sender domains")).toBeEnabled()
+})
+
+test("a form save refreshes a clean raw box", async () => {
+  const user = userEvent.setup()
+  let text = TOML
+  render(settings(), {
+    "/api/profile": async (_u: URL, r: Request) => {
+      if (r.method !== "PUT") return FORM
+      text = 'drop_sender_domains = ["junk.test"]\n'
+      return echo(r)
+    },
+    "/api/profile/text": () => ({ text }),
+  })
+  const box = await editor()
+  await user.type(screen.getByLabelText("Blocked sender domains"), "junk.test{Enter}")
+  await waitFor(() => expect(box.value).toBe('drop_sender_domains = ["junk.test"]\n'), { timeout: 3000 })
+})

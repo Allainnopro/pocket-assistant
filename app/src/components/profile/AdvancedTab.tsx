@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useAuth } from "@/api/auth"
 import { ApiError, unwrap } from "@/api/client"
 import { keys } from "@/api/keys"
@@ -10,8 +10,9 @@ import { Textarea } from "@/components/ui/textarea"
 import { Field, type TabProps } from "./AboutTab"
 import { TagInput } from "./TagInput"
 
-/** The whole profile.toml as text: the escape hatch for anything the form doesn't cover. */
-export function RawEditor() {
+/** The whole profile.toml as text: the escape hatch for anything the form doesn't cover.
+ * `onSaved` runs after a save (it replaced the whole file); `onDirty` reports unsaved text. */
+export function RawEditor({ onSaved, onDirty }: { onSaved?: () => void; onDirty?: (dirty: boolean) => void }) {
   const { client } = useAuth()
   const online = useOnline()
   const queryClient = useQueryClient()
@@ -26,6 +27,7 @@ export function RawEditor() {
       queryClient.setQueryData(keys.profileText, { text })
       setEdit(undefined)
       setSaveError(undefined)
+      onSaved?.()
       void queryClient.invalidateQueries({ queryKey: keys.profile }) // a broken file's form can load now
       toast("Saved. Rankings update within 30 seconds.")
     },
@@ -38,6 +40,7 @@ export function RawEditor() {
   const missing = profileText.error instanceof ApiError && profileText.error.status === 404
   const saved = profileText.data?.text ?? (missing ? "" : undefined)
   const dirty = edit !== undefined && edit !== saved
+  useEffect(() => onDirty?.(dirty), [dirty, onDirty])
   if (saved === undefined) return profileText.isError ? <p className="pt-3 text-xs text-alert">Couldn't load profile.toml.</p> : null
   return (
     <div className="flex flex-col gap-2">
@@ -52,9 +55,13 @@ export function RawEditor() {
   )
 }
 
-export function AdvancedTab({ form, update, disabled }: TabProps) {
+export function AdvancedTab({ form, update, disabled: offline, discard }: TabProps & { discard: () => void }) {
+  // A form save while raw text is unsaved would be lost by the raw Save, so the filters wait for it.
+  const [rawDirty, setRawDirty] = useState(false)
+  const disabled = offline || rawDirty
   return (
     <div className="flex flex-col gap-5">
+      {rawDirty && <p className="text-xs text-mist-2">Save or undo the raw edit first</p>}
       <Field title="Blocked sender domains">
         <TagInput label="Blocked sender domains" placeholder="Add a domain, press Enter" values={form.filter.drop_sender_domains} disabled={disabled}
           onChange={(drop_sender_domains) => update((f) => ({ ...f, filter: { ...f.filter, drop_sender_domains } }))} />
@@ -68,7 +75,7 @@ export function AdvancedTab({ form, update, disabled }: TabProps) {
           onChange={(e) => update((f) => ({ ...f, filter: { ...f.filter, drop_promotions: e.target.checked } }))} />
         Skip Gmail's Promotions tab
       </label>
-      <RawEditor />
+      <RawEditor onSaved={discard} onDirty={setRawDirty} />
     </div>
   )
 }

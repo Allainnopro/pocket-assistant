@@ -40,8 +40,11 @@ export function useProfileForm() {
         const { all_kinds, ...body } = latest.current!
         try {
           queryClient.setQueryData(keys.profile, await unwrap(client.PUT("/api/profile", { body })))
+          void queryClient.invalidateQueries({ queryKey: keys.profileText }) // a clean raw box shows the new file
         } catch (error) {
-          dirty.current = true // still unsaved: the next edit or flush tries again
+          // Unreachable: still unsaved, so a flush or reconnect tries again. Refused: resending the same
+          // values would be refused again, so only the next edit sends them (they stay on screen).
+          if (!(error instanceof ApiError && [400, 413, 422].includes(error.status))) dirty.current = true
           setStatus({ error: (error instanceof ApiError && error.message) || "Couldn't reach the engine" })
           return
         }
@@ -87,6 +90,16 @@ export function useProfileForm() {
     timer.current = setTimeout(() => void flushRef.current(), SAVE_DELAY_MS)
   }, [queryClient])
 
+  /** Forgets unsaved edits (a raw save replaced the whole file): the form shows the engine's values again. */
+  const discard = useCallback(() => {
+    clearTimeout(timer.current)
+    latest.current = undefined
+    dirty.current = false
+    queryClient.removeQueries({ queryKey: keys.profileDraft })
+    setLocal(undefined)
+    setStatus("idle")
+  }, [queryClient])
+
   const stableFlush = useCallback(() => flushRef.current(), [])
-  return { form: local ?? query.data, error: query.error?.message, status, update, flush: stableFlush, disabled: !online }
+  return { form: local ?? query.data, error: query.error?.message, status, update, flush: stableFlush, discard, disabled: !online }
 }

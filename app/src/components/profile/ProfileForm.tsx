@@ -8,13 +8,13 @@ import { LocationTab } from "./LocationTab"
 
 /** The profile as four tabs. Edits save themselves; the status sits top-right. */
 export function ProfileForm() {
-  const { form, error, status, update, flush, disabled } = useProfileForm()
+  const { form, error, status, update, flush, discard, disabled } = useProfileForm()
   const [tab, setTab] = useState("about")
   // A broken or missing profile.toml has no form: show why, and the raw file to fix it.
   if (!form) return error ? (
     <div className="flex flex-col gap-3">
       <p role="alert" className="text-xs break-words text-alert">{error}</p>
-      <RawEditor />
+      <RawEditor onSaved={discard} />
     </div>
   ) : null
   const props = { form, update, disabled }
@@ -38,7 +38,7 @@ export function ProfileForm() {
       <TabsContent value="about"><AboutTab {...props} /></TabsContent>
       <TabsContent value="location"><LocationTab {...props} /></TabsContent>
       <TabsContent value="keywords"><KeywordsTab {...props} /></TabsContent>
-      <TabsContent value="advanced"><AdvancedTab {...props} /></TabsContent>
+      <TabsContent value="advanced"><AdvancedTab {...props} discard={discard} /></TabsContent>
     </Tabs>
   )
 }

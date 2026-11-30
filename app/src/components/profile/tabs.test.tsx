@@ -1,0 +1,94 @@
+import { render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { useState } from "react"
+import { expect, test } from "vitest"
+import type { ProfileFormData } from "@/api/useProfileForm"
+import { AboutTab } from "./AboutTab"
+import { LocationTab } from "./LocationTab"
+
+const FORM: ProfileFormData = {
+  level: "student", interests: ["machine learning"], open_to: ["hackathon"], home: "HCMC", outside_home: -30, remote_ok: "anywhere",
+  keywords: [{ word: "HCMC", weight: 10 }], aliases: { HCMC: ["Saigon"] },
+  filter: { drop_sender_domains: [], drop_subject_patterns: [], drop_promotions: true }, all_kinds: ["hackathon", "job", "internship"],
+}
+
+/** A tab over real state, so the tests see what the form would hold after each edit. */
+function Harness({ tab: Tab, initial, onForm }: { tab: typeof AboutTab; initial: ProfileFormData; onForm: (f: ProfileFormData) => void }) {
+  const [form, setForm] = useState(initial)
+  return <Tab form={form} disabled={false} update={(change) => setForm((f) => { const next = change(f); onForm(next); return next })} />
+}
+function show(tab: typeof AboutTab, initial: ProfileFormData = FORM) {
+  let latest = initial
+  render(<Harness tab={tab} initial={initial} onForm={(f) => { latest = f }} />)
+  return { form: () => latest, user: userEvent.setup() }
+}
+const pressed = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed")
+
+test("level pills; an unknown stored level shows as an extra selected pill", async () => {
+  const { form, user } = show(AboutTab)
+  expect(pressed("student")).toBe("true")
+  await user.click(screen.getByRole("button", { name: "junior" }))
+  expect(form().level).toBe("junior")
+  expect(pressed("student")).toBe("false")
+})
+
+test("an unknown level is an extra pill until another is picked", async () => {
+  const { form, user } = show(AboutTab, { ...FORM, level: "senior" })
+  expect(pressed("senior")).toBe("true")
+  await user.click(screen.getByRole("button", { name: "intern" }))
+  expect(form().level).toBe("intern")
+  expect(screen.queryByRole("button", { name: "senior" })).toBeNull()
+})
+
+test("interests: Enter adds a tag, x removes it, duplicates ignored", async () => {
+  const { form, user } = show(AboutTab)
+  const input = screen.getByLabelText("Interests")
+  await user.type(input, "  robotics {Enter}")
+  await user.type(input, "Robotics{Enter}")
+  await user.type(input, "   {Enter}")
+  expect(form().interests).toEqual(["machine learning", "robotics"])
+  await user.click(screen.getByRole("button", { name: "Remove machine learning" }))
+  expect(form().interests).toEqual(["robotics"])
+})
+
+test("show-me pills come from all_kinds", async () => {
+  const { form, user } = show(AboutTab)
+  expect(screen.getAllByRole("button", { name: /^(hackathon|job|internship)$/ })).toHaveLength(3)
+  expect(pressed("hackathon")).toBe("true")
+  await user.click(screen.getByRole("button", { name: "job" }))
+  expect(form().open_to).toEqual(["hackathon", "job"])
+  await user.click(screen.getByRole("button", { name: "hackathon" }))
+  expect(form().open_to).toEqual(["job"])
+})
+
+test("home spellings edit the shared aliases list; renaming home carries them", async () => {
+  const { form, user } = show(LocationTab)
+  await user.type(screen.getByLabelText("Also matches"), "Sài Gòn{Enter}")
+  expect(form().aliases).toEqual({ HCMC: ["Saigon", "Sài Gòn"] })
+  await user.type(screen.getByLabelText("Home"), "2")
+  expect(form().home).toBe("HCMC2")
+  expect(form().aliases).toEqual({ HCMC2: ["Saigon", "Sài Gòn"] })
+})
+
+test("renaming home onto a word with its own list merges without duplicates", async () => {
+  const { form, user } = show(LocationTab, { ...FORM, home: "HCM", aliases: { HCM: ["Saigon"], HCMC: ["Saigon", "SG"] } })
+  await user.type(screen.getByLabelText("Home"), "C")
+  expect(form().aliases).toEqual({ HCMC: ["Saigon", "SG"] })
+})
+
+test("outside home shows the nearest pill for -20 and sends -20 back if untouched", async () => {
+  const { form, user } = show(LocationTab, { ...FORM, outside_home: -20 })
+  expect(pressed("Prefer home")).toBe("true")
+  await user.type(screen.getByLabelText("Also matches"), "x{Enter}")
+  expect(form().outside_home).toBe(-20)
+  await user.click(screen.getByRole("button", { name: "Home only" }))
+  expect(form().outside_home).toBe(-100)
+})
+
+test("remote pills map to the stored words", async () => {
+  const { form, user } = show(LocationTab)
+  await user.click(screen.getByRole("button", { name: "Vietnam only" }))
+  expect(form().remote_ok).toBe("vietnam")
+  await user.click(screen.getByRole("button", { name: "No remote" }))
+  expect(form().remote_ok).toBe("no")
+})

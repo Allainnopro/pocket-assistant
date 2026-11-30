@@ -13,8 +13,8 @@ Scoring, in order:
 - apply the location rule from the stored place facts (mode, country,
   region, home), judged against your CURRENT homes, so adding a home just
   re-scores. A home's weight (e.g. HCMC = 20) counts when the item IS at
-  that home: the model's home hint, or the location/region text naming it,
-  or a whole-country home whose country matches. outside_home (e.g. -30)
+  that home: the model's home hint, or (when the model couldn't tell the mode) the location/region text naming
+  it, or a region home named in the region, or a whole-country home whose country matches. outside_home (e.g. -30)
   counts when it is on-site elsewhere or abroad, or remote in a way
   remote_ok doesn't allow. A boost found only in the location of such a
   place doesn't count: "On-site in Hanoi" earns no On-site bonus;
@@ -35,7 +35,7 @@ import re
 from dataclasses import dataclass, replace
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
-from .profile import Profile
+from .profile import Home, Profile
 from .textnorm import fold
 
 NOT_OPEN_TO = -50
@@ -184,17 +184,23 @@ def _mentions(keyword: str, profile: Profile, text: Text) -> bool:
     return any(_found(s, *text) for s in profile.spellings(keyword))
 
 
-def _home_of(opp: Opportunity, profile: Profile):
-    """The home an on-site item is at: the model's hint, else a home named in the
-    location or region text, else the first whole-country home in the item's country."""
+def _home_of(opp: Opportunity, profile: Profile) -> tuple[Home, str] | None:
+    """(home, reason suffix) an item is at. The model's hint always counts. Then, for an
+    unknown mode, a home named in the location or region text (first home wins, as the
+    old rule did); for on-site/hybrid, a region home named in the region text, then a
+    whole-country home in the item's country. Location text alone never makes an
+    on-site item "at home": "Hanoi office, TP.HCM candidates welcome" is not at HCMC."""
     by_name = {h.name: h for h in profile.homes}
     if opp.home in by_name:
-        return by_name[opp.home]
-    text = _text(" ".join(t for t in (opp.location, opp.region) if t))
+        return by_name[opp.home], ""
+    if opp.mode == "unknown":
+        text = _text(" ".join(t for t in (opp.location, opp.region) if t))
+        return next(((h, ", from the location text") for h in profile.homes if _mentions(h.name, profile, text)), None)
+    region = _text(opp.region)
     for h in profile.homes:
-        if _mentions(h.name, profile, text):
-            return h
-    return next((h for h in profile.homes if h.area == "country" and h.country and h.country == opp.country), None)
+        if h.area == "region" and _mentions(h.name, profile, region):
+            return h, ""
+    return next(((h, "") for h in profile.homes if h.area == "country" and h.country and h.country == opp.country), None)
 
 
 def location_weight(opp: Opportunity, profile: Profile) -> tuple[str, int] | None:
@@ -205,8 +211,9 @@ def location_weight(opp: Opportunity, profile: Profile) -> tuple[str, int] | Non
             return None
         reason = "remote" if opp.country in countries else "remote outside your home countries"
     else:
-        if home := _home_of(opp, profile):
-            return (f"at home ({home.name})", home.weight) if home.weight else None
+        if found := _home_of(opp, profile):
+            home, how = found
+            return (f"at home ({home.name}{how})", home.weight) if home.weight else None
         if opp.mode == "unknown" or not opp.country:
             return None
         reason = f"elsewhere in {opp.country}" if opp.country in countries else "abroad"

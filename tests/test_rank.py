@@ -154,7 +154,7 @@ REMOTE_ANY = dict(mode="remote")
 @pytest.mark.parametrize("place, location, expected", [
     (HOME, "Thu Duc", 70),                   # home: the HCMC boost
     (HANOI, "Hanoi", 20),                    # elsewhere in VN: -30
-    (HANOI, "Hanoi office, TP.HCM candidates welcome", 70),  # spec 7.4 rule 1: the text names a home
+    (HANOI, "Hanoi office, TP.HCM candidates welcome", 20),  # the word alone earns nothing
     (dict(mode="remote", country="VN"), None, 50),   # remote within your country is fine
     (REMOTE_ANY, None, 20),                  # worldwide remote is not, with home_countries
     (ABROAD, "Sydney", 20),
@@ -185,7 +185,7 @@ def test_a_boost_in_the_location_of_an_unwanted_place_doesnt_count():
 
 def test_when_the_model_couldnt_tell_the_location_text_can_still_say_home():
     value, parts = score(opp(location="Quận 1, TP.HCM"), PROFILE)
-    assert value == 70 and parts[-1] == ("at home (HCMC)", 20)
+    assert value == 70 and parts[-1] == ("at home (HCMC, from the location text)", 20)
 
 
 def test_plurals_match_too():
@@ -208,9 +208,10 @@ def test_the_home_hint_picks_that_home():
     assert weight(mode="on_site", country="AU", home="Sydney") == ("at home (Sydney)", 5)
 
 
-def test_location_text_finds_a_home_when_there_is_no_hint():
-    assert weight(mode="on_site", country="VN", location="Saigon office") == ("at home (HCMC)", 10)
-    assert weight(mode="hybrid", country="VN", location="Saigon office") == ("at home (HCMC)", 10)
+def test_location_text_finds_a_home_only_when_the_mode_is_unknown():
+    assert weight(mode="unknown", location="Saigon office") == ("at home (HCMC, from the location text)", 10)
+    for mode in ("on_site", "hybrid"):
+        assert weight(mode=mode, country="VN", location="Saigon office") == ("elsewhere in VN", -30)
 
 
 def test_elsewhere_in_a_home_country_and_abroad():
@@ -231,7 +232,8 @@ def test_remote_is_judged_by_remote_ok(ok, country, expected):
 
 
 def test_a_remote_item_is_never_at_home():
-    assert weight(replace(HOMES, remote_ok="no"), mode="remote", country="VN", home="HCMC", location="HCMC")         == ("remote", -30)
+    no_remote = replace(HOMES, remote_ok="no")
+    assert weight(no_remote, mode="remote", country="VN", home="HCMC", location="HCMC") == ("remote", -30)
 
 
 def test_unknown_mode_without_a_text_match_changes_nothing():

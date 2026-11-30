@@ -167,7 +167,7 @@ test("status is pending, not saved, while an edit waits out the debounce", async
 })
 
 test("an edit left unsaved by going offline is sent once when the engine is back", async () => {
-  const { result, puts, bodies, setOnline, remount } = await setup()
+  const { result, puts, bodies, setOnline } = await setup()
   act(() => result.current.update(level("junior")))
   await setOnline(false)
   await advance(2000)

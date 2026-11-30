@@ -61,19 +61,60 @@ test("show-me pills come from all_kinds", async () => {
   expect(form().open_to).toEqual(["job"])
 })
 
-test("home spellings edit the shared aliases list; renaming home carries them", async () => {
+test("home spellings edit the shared aliases list", async () => {
   const { form, user } = show(LocationTab)
   await user.type(screen.getByLabelText("Also matches"), "Sài Gòn{Enter}")
   expect(form().aliases).toEqual({ HCMC: ["Saigon", "Sài Gòn"] })
-  await user.type(screen.getByLabelText("Home"), "2")
-  expect(form().home).toBe("HCMC2")
-  expect(form().aliases).toEqual({ HCMC2: ["Saigon", "Sài Gòn"] })
+})
+
+test("renaming a home that is also a keyword leaves its spellings on the keyword", async () => {
+  const { form, user } = show(LocationTab)
+  const home = screen.getByLabelText("Home")
+  await user.clear(home)
+  await user.type(home, "Hanoi")
+  expect(form().home).toBe("HCMC") // nothing applied while typing
+  await user.tab()
+  expect(form().home).toBe("Hanoi")
+  expect(form().aliases).toEqual({ HCMC: ["Saigon"] })
+  expect(form().keywords).toEqual(FORM.keywords)
+})
+
+test("typing through another word's name leaves its list alone; a home that is no keyword carries its spellings", async () => {
+  const { form, user } = show(LocationTab, { ...FORM, home: "Da Nang", aliases: { "Da Nang": ["DN"], HCMC: ["Saigon"] } })
+  const home = screen.getByLabelText("Home")
+  await user.clear(home)
+  await user.type(home, "HCMCity")
+  await user.tab()
+  expect(form().aliases).toEqual({ HCMC: ["Saigon"], HCMCity: ["DN"] })
+})
+
+test("a pause mid-typing keeps the trailing space; Enter applies the trimmed name", async () => {
+  const { form, user } = show(LocationTab, { ...FORM, keywords: [] })
+  const home = screen.getByLabelText("Home")
+  await user.clear(home)
+  await user.type(home, "Ha ")
+  expect(home).toHaveValue("Ha ")
+  expect(form().home).toBe("HCMC")
+  await user.type(home, "noi {Enter}")
+  expect(form().home).toBe("Ha noi")
+  expect(form().aliases).toEqual({ "Ha noi": ["Saigon"] })
+  const before = form()
+  await user.type(home, " ")
+  await user.tab()
+  expect(form()).toBe(before) // the same trimmed name changes nothing
 })
 
 test("renaming home onto a word with its own list merges without duplicates", async () => {
   const { form, user } = show(LocationTab, { ...FORM, home: "HCM", aliases: { HCM: ["Saigon"], HCMC: ["Saigon", "SG"] } })
-  await user.type(screen.getByLabelText("Home"), "C")
+  await user.type(screen.getByLabelText("Home"), "C{Enter}")
   expect(form().aliases).toEqual({ HCMC: ["Saigon", "SG"] })
+})
+
+test("also matches is disabled while home is empty", async () => {
+  const { user } = show(LocationTab, { ...FORM, home: "" })
+  expect(screen.getByLabelText("Also matches")).toBeDisabled()
+  await user.type(screen.getByLabelText("Home"), "Hue{Enter}")
+  expect(screen.getByLabelText("Also matches")).toBeEnabled()
 })
 
 test("outside home shows the nearest pill for -20 and sends -20 back if untouched", async () => {

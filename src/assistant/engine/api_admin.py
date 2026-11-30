@@ -131,6 +131,12 @@ def read_profile_form(_: Authorized, ctx: Ctx) -> ProfileForm:
 def write_profile_form(body: ProfileFormIn, _: Authorized, ctx: Ctx) -> ProfileForm:
     data = body.model_dump()
     data["home"] = data["home"].strip()  # load_profile strips too; aliases must match the stripped name
+    aliases: dict[str, list[str]] = {}
+    for word, spellings in data["aliases"].items():
+        if word.strip():  # a padded key is the same word; merge rather than let profile_toml drop it as an orphan
+            merged = aliases.setdefault(word.strip(), [])
+            merged += [s for s in spellings if s not in merged]
+    data["aliases"] = aliases
     for k in data["keywords"]:
         k["word"] = k["word"].strip()
     seen: set[str] = set()

@@ -283,3 +283,14 @@ def test_text_and_form_saves_share_the_lock(tmp_path, monkeypatch):
     assert out["a"].status_code == 200 and out["b"].status_code == 400
     assert api.cfg.profile_path.read_text(encoding="utf-8").startswith("[me]")
     api.close()
+
+
+def test_put_profile_strips_alias_keys_like_home(tmp_path):
+    api, key = make_api(tmp_path)
+    form = form_of(api, key)
+    form["home"] = " HCMC "
+    form["aliases"] = {"HCMC ": ["Saigon"], "  ": ["nobody"]}
+    r = api.client.put("/api/profile", json=form, headers=bearer(key))
+    assert r.status_code == 200
+    assert r.json()["aliases"] == {"HCMC": ["Saigon"]}
+    api.close()

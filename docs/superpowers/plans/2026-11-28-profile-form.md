@@ -215,7 +215,9 @@ test("the raw profile.toml editor still saves and shows parser errors", ...)   /
 - [ ] **Step 4: Run all checks.** Run: `npm run verify`. Expected: PASS.
 - [ ] **Step 5: Commit** (subject: `Settings: the profile becomes a tabbed form; raw file under Advanced`).
 
-### Task 7: M5 follow-ups
+### Task 7: M5 follow-ups — DONE in PR #7 (merged 2026-11-28 by the PC session); skip
+
+(Kept for the record.)
 
 **Files:**
 - Modify: `src/assistant/vault.py` (`saved_where() -> str`), `src/assistant/cli.py` (the three "Saved to Windows Credential Manager" lines and the `set-key` docstring use it), `deploy/README.md`, tests in `tests/test_file_keyring.py` or `tests/test_vault.py`

@@ -291,7 +291,7 @@ def _extract_one(store, llm, profile, row, *, model, caps, clock, today, report,
     subject = _label(row, show_subjects)
     if result.outcome == "ok":
         flagged = result.value.instructions_to_ai_detected
-        opps = [to_opportunity(item, email, flagged) for item in result.value.items]
+        opps = [to_opportunity(item, email, flagged, profile.home_names) for item in result.value.items]
         status = "extracted" if opps else "no_items"
         saved = store.save_extraction(message_id, opps, source=row["source"], flagged=flagged,
                                       scorer=lambda o: score(o, profile)[0], today=today.isoformat(),

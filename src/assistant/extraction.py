@@ -33,7 +33,7 @@ from .models import OPPORTUNITY_KINDS
 from .profile import Home, Profile
 from .rank import Opportunity
 
-LOCATION_SCOPES = ("hcmc", "vietnam_other", "remote_vietnam", "remote_international", "abroad", "unknown")
+MODES = ("on_site", "remote", "hybrid", "unknown")
 EXTRACT_MAX_TOKENS = 4_000
 MAX_ITEMS = 15
 TOOL_NAME = "read_email"
@@ -42,7 +42,7 @@ TOOL_USE_ID = "toolu_read_email"  # the API only needs the result to name the sa
 
 # Longest text kept per field. Longer replies are cut here rather than refused:
 # a retry would cost money for a fix code can make for free.
-MAX_CHARS = {"title": 120, "organizer": 120, "location": 120, "eligibility": 200, "prize_or_pay": 120, "why": 300}
+MAX_CHARS = {"title": 120, "organizer": 120, "location": 120, "region": 120, "eligibility": 200, "prize_or_pay": 120, "why": 300}
 ACTION_NOTE_CHARS = 120
 
 
@@ -54,7 +54,11 @@ class Item(BaseModel):
     organizer: str | None = Field(description="Who runs it, not the platform that sent the email")
     deadline: date | None = Field(description="Last day to apply or register; null if the email gives none")
     location: str | None = Field(description="City or venue as written; null if not stated")
-    location_scope: Literal[LOCATION_SCOPES]  # type: ignore[valid-type]
+    mode: Literal[MODES]  # type: ignore[valid-type]
+    country: str | None = Field(description="ISO 3166 alpha-2 code of the venue, or of the only country a remote role "
+                                            "is open to; null for worldwide remote or when not stated")
+    region: str | None = Field(description="State or province as written; null if not stated")
+    home: str | None = Field(description="Which of the candidate's home names the venue is in; null if none")
     eligibility: str | None = Field(description="Who can apply, briefly; null if not stated")
     prize_or_pay: str | None = Field(description="Prize, salary or stipend as written; null if not stated")
     url: str | None = Field(description="The link for this item, copied exactly from the email; null if none")
@@ -136,15 +140,23 @@ opportunity give an empty items list.
 Kinds:
 - hackathon: build something in a fixed time, usually in teams, judged.
 - ideathon: pitch or idea contest without building a working product.
-- competition: any other contest: coding contests, case competitions, olympiads, research or paper awards.
+- competition: any other contest: coding contests, olympiads, research or paper contests.
+- case_competition: business case challenges.
 - internship: internships, trainee and graduate programs, part-time student roles.
 - job: paid positions that are not internships, including fresher and junior roles.
 - job_fair: career fairs, recruitment days, company open days.
-- seminar: talks, workshops, webinars, info sessions, conferences.
-- uni_notice: notices from the candidate's university that need action or awareness: \
-registration, exams, tuition, deadlines, university scholarships.
-- other: anything else worth acting on: external scholarships, grants, exchange \
-programs, calls for volunteers.
+- scholarship: scholarships, from the university or external.
+- fellowship_grant: fellowships and research or project grants.
+- award: awards and prizes you apply or are nominated for.
+- conference: multi-talk conferences and summits.
+- seminar: talks, info sessions, webinars.
+- workshop_course: hands-on workshops, bootcamps, courses.
+- exchange: student exchange and study-abroad programs.
+- volunteering: calls for volunteers.
+- mentorship: mentoring programs.
+- startup_program: incubators, accelerators, pitch events.
+- uni_notice: notices from the candidate's university that need action or awareness: registration, exams, tuition, deadlines.
+- other: anything else worth acting on.
 
 # Fields
 - title: the item's own name or role title as written (keep Vietnamese as Vietnamese), \
@@ -155,10 +167,10 @@ Facebook, TopCV, ITviec, Glassdoor...). null if the email doesn't say.
 event date, use the event date. If the year is missing, use the first such date on or \
 after today. Never guess: null when the email gives no date.
 - location: city or venue as written; null if not stated.
-- location_scope: hcmc (on-site or hybrid in Ho Chi Minh City, including Thu Duc); \
-vietnam_other (on-site elsewhere in Vietnam); remote_vietnam (remote, for people in \
-Vietnam); remote_international (remote, worldwide or based abroad); abroad (on-site \
-outside Vietnam); unknown (the email doesn't say).
+- mode: on_site, remote, hybrid, or unknown (the email doesn't say).
+- country: ISO 3166 alpha-2 code of the venue ("VN", "AU"), or of the only country a remote role is open to; null for worldwide remote or when the email doesn't say.
+- region: state or province as written; null if not stated.
+- home: one of the candidate's home names when the venue is in that home ("District 1" is in HCMC), else null.
 - eligibility: who can apply, briefly; null if not stated.
 - prize_or_pay: prize, salary or stipend exactly as written; null if not stated.
 - url: the link to apply, register or read more about THIS item, copied character for \
@@ -166,7 +178,7 @@ character from the email. Never build, shorten, repair or guess a link; null if 
 email has none for this item.
 - why: one short English sentence on why this suits the candidate or doesn't.
 - relevance: 0-100, how well the item fits the candidate's interests and level:
-  - 80-100: squarely in their interests and right for their level.
+  - 80-100: squarely in their interests and right for one of their levels.
   - 50-79: related or adjacent to their interests, or a stretch on level.
   - 20-49: loosely related.
   - 0-19: unrelated.
@@ -190,7 +202,7 @@ candidate's field.
 or says it is mandatory or urgent; otherwise false.
 
 # The candidate
-Profile, as JSON. open_to lists the kinds they want most, but extract every kind: the \
+Profile, as JSON. homes are the places they live or work. open_to lists the kinds they want most, but extract every kind: the \
 app filters.
 {profile_json}
 """
@@ -209,7 +221,7 @@ def system_prompt(profile: Profile, shape: str = "tool") -> str:
         "levels": list(profile.levels),
         "interests": list(profile.interests),
         "open_to": list(profile.open_to),
-        "homes": list(profile.home_names),
+        "homes": [{"name": h.name, "country": h.country} for h in profile.homes],
         "remote_ok": profile.remote_ok,
     }
     return SYSTEM_TEMPLATE.format(email_source=EMAIL_SOURCE[shape], max_items=MAX_ITEMS,
@@ -366,9 +378,16 @@ def email_for_model(row) -> EmailForModel:
                          body=row["body_text"])
 
 
-def to_opportunity(item: Item, email: EmailForModel, flagged: bool = False) -> Opportunity:
+def _country(value: str | None) -> str | None:
+    code = (value or "").strip().upper()
+    return code if re.fullmatch(r"[A-Z]{2}", code) else None
+
+
+def to_opportunity(item: Item, email: EmailForModel, flagged: bool = False,
+                   homes: tuple[str, ...] = ()) -> Opportunity:
     """flagged: the email tried to instruct the AI, so its items keep no link-like
-    text at all outside the url field (which must still be a whole link from it)."""
+    text at all outside the url field (which must still be a whole link from it).
+    homes: the current home names; a `home` hint that is not one of them is dropped."""
     text = f"{email.subject}\n{email.body}"
 
     def clean(value: str | None) -> str | None:
@@ -380,7 +399,10 @@ def to_opportunity(item: Item, email: EmailForModel, flagged: bool = False) -> O
         organizer=clean(item.organizer),
         deadline=plausible_deadline(item.deadline, date.fromisoformat(email.received_at[:10])),
         location=clean(item.location),
-        location_scope=item.location_scope,
+        mode=item.mode,
+        country=_country(item.country),
+        region=clean(item.region),
+        home=item.home if item.home in homes else None,
         eligibility=clean(item.eligibility),
         prize_or_pay=clean(item.prize_or_pay),
         url=keep_url(item.url, email.subject, email.body),

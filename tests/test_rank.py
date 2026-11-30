@@ -3,6 +3,8 @@
 Run: pytest
 """
 
+from dataclasses import replace
+
 import pytest
 
 from assistant.models import OPPORTUNITY_KINDS
@@ -23,7 +25,8 @@ PROFILE = Profile(
 
 def opp(**changes) -> Opportunity:
     base = dict(kind="internship", title="Backend Developer", organizer="Example Co", deadline=None,
-                location=None, location_scope="unknown", eligibility=None, prize_or_pay=None, url=None,
+                location=None, mode="unknown", country=None, region=None, home=None,
+                eligibility=None, prize_or_pay=None, url=None,
                 relevance=50, why="fits")
     return Opportunity(**{**base, **changes})
 
@@ -103,14 +106,14 @@ def test_the_deadline_is_part_of_the_dedupe_key_only():
 
 
 def test_a_second_sighting_fills_gaps_and_keeps_the_better_relevance():
-    first = opp(relevance=60, why="ok", url=None, location_scope="unknown", kind="other")
+    first = opp(relevance=60, why="ok", url=None, kind="other")
     second = opp(relevance=80, why="great", url="https://x.example.com", deadline="2026-11-01",
-                 location_scope="hcmc", organizer="Other name", kind="internship")
+                 mode="on_site", country="VN", organizer="Other name", kind="internship")
     merged = merge(first, second)
     assert (merged.relevance, merged.why, merged.url, merged.deadline) == (80, "great", "https://x.example.com",
                                                                           "2026-11-01")
     assert merged.kind == "internship"  # the kind goes with the clearer sighting's why
-    assert (merged.organizer, merged.location_scope) == ("Example Co", "hcmc")  # only gaps are filled
+    assert (merged.organizer, merged.mode, merged.country) == ("Example Co", "on_site", "VN")  # only gaps are filled
 
 
 # --- scoring ---------------------------------------------------------------------------------
@@ -142,17 +145,23 @@ def test_keywords_ignore_the_why_and_eligibility_text():
     assert points(title="Middle Backend Developer") == 55
 
 
-@pytest.mark.parametrize("scope, location, expected", [
-    ("hcmc", "Thu Duc", 70),                   # home: the HCMC boost, from the scope
-    ("vietnam_other", "Hanoi", 20),            # outside home -30
-    ("vietnam_other", "Hanoi office, TP.HCM candidates welcome", 20),  # the word alone earns nothing
-    ("remote_vietnam", None, 50),              # remote within Vietnam is fine for you
-    ("remote_international", None, 20),        # remote abroad is not
-    ("abroad", "Sydney", 20),
-    ("unknown", None, 50),
+HOME = dict(mode="on_site", country="VN", home="HCMC")
+HANOI = dict(mode="on_site", country="VN")
+ABROAD = dict(mode="on_site", country="AU")
+REMOTE_ANY = dict(mode="remote")
+
+
+@pytest.mark.parametrize("place, location, expected", [
+    (HOME, "Thu Duc", 70),                   # home: the HCMC boost
+    (HANOI, "Hanoi", 20),                    # elsewhere in VN: -30
+    (HANOI, "Hanoi office, TP.HCM candidates welcome", 70),  # spec 7.4 rule 1: the text names a home
+    (dict(mode="remote", country="VN"), None, 50),   # remote within your country is fine
+    (REMOTE_ANY, None, 20),                  # worldwide remote is not, with home_countries
+    (ABROAD, "Sydney", 20),
+    (dict(mode="unknown"), None, 50),
 ])
-def test_the_location_rule_comes_from_the_scope(scope, location, expected):
-    assert points(location_scope=scope, location=location) == expected
+def test_the_location_rule_comes_from_the_place_facts(place, location, expected):
+    assert points(location=location, **place) == expected
 
 
 def test_kinds_youre_not_open_to_sink():
@@ -161,24 +170,98 @@ def test_kinds_youre_not_open_to_sink():
 
 def test_penalties_still_count_among_the_best_items():
     # Capped at 100, these three tied, and the HCMC one could come last
-    at_home = points(title="AI Engineer Intern", relevance=85, location_scope="hcmc")
-    in_hanoi = points(title="AI Engineer Intern", relevance=85, location_scope="vietnam_other")
-    other_kind = points(title="AI Engineer Intern", relevance=85, location_scope="hcmc", kind="other")
+    at_home = points(title="AI Engineer Intern", relevance=85, **HOME)
+    in_hanoi = points(title="AI Engineer Intern", relevance=85, **HANOI)
+    other_kind = points(title="AI Engineer Intern", relevance=85, kind="other", **HOME)
     assert at_home == 145 and at_home > in_hanoi == 95 and at_home > other_kind == 95
-    assert points(title="Sales Tester", relevance=5, location_scope="abroad") == -55
+    assert points(title="Sales Tester", relevance=5, **ABROAD) == -55
 
 
 def test_a_boost_in_the_location_of_an_unwanted_place_doesnt_count():
-    assert points(location="On-site in Hanoi", location_scope="vietnam_other") == 20      # not +10 On-site
-    assert points(location="Remote (Singapore)", location_scope="remote_international") == 20
-    assert points(title="On-site Backend Developer", location_scope="hcmc") == 80          # in the title it counts
+    assert points(location="On-site in Hanoi", **HANOI) == 20      # not +10 On-site
+    assert points(location="Remote (Singapore)", **REMOTE_ANY) == 20
+    assert points(title="On-site Backend Developer", **HOME) == 80  # in the title it counts
 
 
 def test_when_the_model_couldnt_tell_the_location_text_can_still_say_home():
-    value, parts = score(opp(location="Quận 1, TP.HCM", location_scope="unknown"), PROFILE)
-    assert value == 70 and parts[-1] == ("at home (HCMC, from the location text)", 20)
+    value, parts = score(opp(location="Quận 1, TP.HCM"), PROFILE)
+    assert value == 70 and parts[-1] == ("at home (HCMC)", 20)
 
 
 def test_plurals_match_too():
     assert points(title="Summer Internships 2027") == 70
     assert points(title="AI Interns wanted") == 90
+
+
+# --- location_weight: place facts judged against the current homes -------------------------
+
+def weight(profile=None, **changes):
+    from assistant.rank import location_weight
+    return location_weight(opp(**changes), profile or HOMES)
+
+
+HOMES = replace(PROFILE, homes=(Home("HCMC", "VN", 10), Home("Sydney", "AU", 5)), outside_home=-30,
+                aliases={**PROFILE.aliases, "HCMC": ("Saigon",)})
+
+
+def test_the_home_hint_picks_that_home():
+    assert weight(mode="on_site", country="AU", home="Sydney") == ("at home (Sydney)", 5)
+
+
+def test_location_text_finds_a_home_when_there_is_no_hint():
+    assert weight(mode="on_site", country="VN", location="Saigon office") == ("at home (HCMC)", 10)
+    assert weight(mode="hybrid", country="VN", location="Saigon office") == ("at home (HCMC)", 10)
+
+
+def test_elsewhere_in_a_home_country_and_abroad():
+    assert weight(mode="on_site", country="AU", location="Melbourne") == ("elsewhere in AU", -30)
+    assert weight(mode="on_site", country="ZZ") == ("abroad", -30)
+    assert weight(mode="hybrid", country="ZZ") == ("abroad", -30)
+
+
+@pytest.mark.parametrize("ok, country, expected", [
+    ("home_countries", "VN", None),
+    ("home_countries", None, ("remote outside your home countries", -30)),
+    ("anywhere", "ZZ", None),
+    ("anywhere", None, None),
+    ("no", "VN", ("remote", -30)),
+])
+def test_remote_is_judged_by_remote_ok(ok, country, expected):
+    assert weight(replace(HOMES, remote_ok=ok), mode="remote", country=country) == expected
+
+
+def test_a_remote_item_is_never_at_home():
+    assert weight(replace(HOMES, remote_ok="no"), mode="remote", country="VN", home="HCMC", location="HCMC")         == ("remote", -30)
+
+
+def test_unknown_mode_without_a_text_match_changes_nothing():
+    assert weight(mode="unknown", country="AU", location="Somewhere") is None
+
+
+def test_a_country_home_is_home_anywhere_in_the_country():
+    profile = replace(HOMES, homes=(Home("Vietnam", "VN", 15, "country"),))
+    assert weight(profile, mode="on_site", country="VN", location="Hanoi") == ("at home (Vietnam)", 15)
+
+
+def test_a_region_home_matches_its_aliases_in_the_region_field():
+    profile = replace(HOMES, homes=(Home("New South Wales", "AU", 5, "region"),),
+                      aliases={"New South Wales": ("NSW",)})
+    assert weight(profile, mode="on_site", country="AU", region="NSW") == ("at home (New South Wales)", 5)
+
+
+def test_a_stale_home_hint_is_ignored():
+    assert weight(mode="on_site", country="DE", home="Berlin") == ("abroad", -30)
+
+
+def test_a_zero_outside_home_means_elsewhere_and_abroad_change_nothing():
+    zero = replace(HOMES, outside_home=0)
+    assert weight(zero, mode="on_site", country="AU") is None
+    assert weight(zero, mode="on_site", country="ZZ") is None
+
+
+def test_a_second_sighting_takes_all_four_place_facts_only_when_the_old_place_was_unknown():
+    unknown = opp()
+    on_site = opp(mode="on_site", country="VN", region="Ho Chi Minh", home="HCMC")
+    got = merge(unknown, on_site)
+    assert (got.mode, got.country, got.region, got.home) == ("on_site", "VN", "Ho Chi Minh", "HCMC")
+    assert merge(on_site, opp(mode="remote", country=None)) == on_site

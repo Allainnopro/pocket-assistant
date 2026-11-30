@@ -10,9 +10,10 @@ type Props<T> = { options: Option<T>[]; disabled: boolean } & (
 /** An option button. Selected = filled with the accent; the fill survives `disabled` (offline), only dimmed. */
 export function ToggleButton({ selected, className, ...props }: { selected: boolean } & Omit<React.ComponentProps<typeof Button>, "variant" | "size">) {
   return (
-    <Button type="button" size="sm" variant="outline" aria-pressed={selected} data-selected={selected} {...props}
+    // Selected uses the default variant: outline's dark:bg-input/30 would paint over the fill in the dark theme
+    <Button type="button" size="sm" variant={selected ? "default" : "outline"} aria-pressed={selected} data-selected={selected} {...props}
       className={cn(selected
-        ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground disabled:opacity-70"
+        ? "border border-primary font-medium disabled:opacity-80"
         : "text-muted-foreground", className)} />
   )
 }

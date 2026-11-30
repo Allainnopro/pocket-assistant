@@ -11,7 +11,7 @@ import { Field, type TabProps } from "./AboutTab"
 import { TagInput } from "./TagInput"
 
 /** The whole profile.toml as text: the escape hatch for anything the form doesn't cover. */
-function RawEditor() {
+export function RawEditor() {
   const { client } = useAuth()
   const online = useOnline()
   const queryClient = useQueryClient()
@@ -26,6 +26,7 @@ function RawEditor() {
       queryClient.setQueryData(keys.profileText, { text })
       setEdit(undefined)
       setSaveError(undefined)
+      void queryClient.invalidateQueries({ queryKey: keys.profile }) // a broken file's form can load now
       toast("Saved. Rankings update within 30 seconds.")
     },
     onError: (error) => {
@@ -33,7 +34,9 @@ function RawEditor() {
       setSaveError(tooBig ? "profile.toml can be at most 64 KB." : (error instanceof ApiError && error.message) || "Couldn't save. Try again.")
     },
   })
-  const saved = profileText.data?.text
+  // No profile.toml yet: start from an empty box so the owner can write one.
+  const missing = profileText.error instanceof ApiError && profileText.error.status === 404
+  const saved = profileText.data?.text ?? (missing ? "" : undefined)
   const dirty = edit !== undefined && edit !== saved
   if (saved === undefined) return profileText.isError ? <p className="pt-3 text-xs text-alert">Couldn't load profile.toml.</p> : null
   return (

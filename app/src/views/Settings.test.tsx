@@ -249,3 +249,28 @@ test("a 422 with a list of problems shows the fallback message", async () => {
   await failSave(Response.json({ detail: [{ msg: "bad" }] }, { status: 422 }))
   expect(await screen.findByText("Couldn't save. Try again.")).toBeInTheDocument()
 })
+
+test("a broken profile.toml shows the engine's message and the raw editor to fix it", async () => {
+  let sent: unknown
+  render(settings(), {
+    "/api/profile": () => Response.json({ detail: "profile.toml is not valid TOML: line 1" }, { status: 422 }),
+    "/api/profile/text": async (_u: URL, r: Request) => (r.method === "PUT" ? (sent = await r.json()) : { text: "level = [" }),
+  })
+  expect(await screen.findByText("profile.toml is not valid TOML: line 1")).toBeInTheDocument()
+  const box = (await screen.findByRole("textbox", { name: "profile.toml" })) as HTMLTextAreaElement
+  fireEvent.change(box, { target: { value: TOML } })
+  fireEvent.click(saveButton())
+  await waitFor(() => expect(sent).toEqual({ text: TOML }))
+})
+
+test("a missing profile.toml gets an empty raw editor", async () => {
+  render(settings(), {
+    "/api/profile": () => Response.json({ detail: "No profile.toml; copy profile.example.toml" }, { status: 422 }),
+    "/api/profile/text": () => Response.json({ detail: "No profile.toml yet." }, { status: 404 }),
+  })
+  expect(await screen.findByText("No profile.toml; copy profile.example.toml")).toBeInTheDocument()
+  const box = (await screen.findByRole("textbox", { name: "profile.toml" })) as HTMLTextAreaElement
+  expect(box.value).toBe("")
+  fireEvent.change(box, { target: { value: TOML } })
+  expect(saveButton()).toBeEnabled()
+})

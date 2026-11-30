@@ -2,15 +2,21 @@ import { useState } from "react"
 import { useProfileForm } from "@/api/useProfileForm"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { AboutTab } from "./AboutTab"
-import { AdvancedTab } from "./AdvancedTab"
+import { AdvancedTab, RawEditor } from "./AdvancedTab"
 import { KeywordsTab } from "./KeywordsTab"
 import { LocationTab } from "./LocationTab"
 
 /** The profile as four tabs. Edits save themselves; the status sits top-right. */
 export function ProfileForm() {
-  const { form, status, update, flush, disabled } = useProfileForm()
+  const { form, error, status, update, flush, disabled } = useProfileForm()
   const [tab, setTab] = useState("about")
-  if (!form) return null
+  // A broken or missing profile.toml has no form: show why, and the raw file to fix it.
+  if (!form) return error ? (
+    <div className="flex flex-col gap-3">
+      <p role="alert" className="text-xs break-words text-alert">{error}</p>
+      <RawEditor />
+    </div>
+  ) : null
   const props = { form, update, disabled }
   const text = status === "pending" || status === "saving" ? "Saving…" : status === "saved" ? "Saved ✓" : typeof status === "object" ? `Couldn't save: ${status.error}` : ""
   // The raw file shows what's on the engine, so save pending form edits before it loads.

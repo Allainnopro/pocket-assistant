@@ -88,5 +88,5 @@ export function useProfileForm() {
   }, [queryClient])
 
   const stableFlush = useCallback(() => flushRef.current(), [])
-  return { form: local ?? query.data, status, update, flush: stableFlush, disabled: !online }
+  return { form: local ?? query.data, error: query.error?.message, status, update, flush: stableFlush, disabled: !online }
 }

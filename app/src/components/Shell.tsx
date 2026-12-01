@@ -66,7 +66,9 @@ export function Shell() {
   }, [])
 
   return (
-    <div className="flex h-svh bg-ink text-mist">
+    // relative + overflow-hidden: absolutely placed descendants are held in here, so they can never stretch the
+    // document and give the window its own scrollbar (only the page inside scrolls)
+    <div className="relative flex h-svh overflow-hidden bg-ink text-mist">
       <aside className="flex w-52 shrink-0 flex-col border-r border-line px-2.5 py-4">
         <div className="mx-2 mb-4 flex items-center gap-2 font-semibold">
           <span className="size-2.5 rounded-[3px] bg-lamp" aria-hidden />

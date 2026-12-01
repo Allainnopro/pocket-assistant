@@ -21,6 +21,7 @@ from .llm import LlmRequest, output_schema
 MAX_TEXT_CHARS = 500
 SAY_CHARS = 160
 QUERY_CHARS = 200
+NAME_CHARS = 100  # Rust MAX_NAME
 COMMAND_MAX_TOKENS = 300
 COMMAND_TIMEOUT_S = 10.0
 
@@ -56,7 +57,7 @@ class UrlArgs(_Args):
 
 
 class NameArgs(_Args):
-    name: str = _text()
+    name: str = _text(NAME_CHARS)
 
 
 class FolderArgs(_Args):
@@ -68,8 +69,8 @@ class MediaArgs(_Args):
 
 
 class ArrangeArgs(_Args):
-    left: str | None = Field(default=None, min_length=1, max_length=QUERY_CHARS)
-    right: str | None = Field(default=None, min_length=1, max_length=QUERY_CHARS)
+    left: str | None = Field(default=None, min_length=1, max_length=NAME_CHARS)
+    right: str | None = Field(default=None, min_length=1, max_length=NAME_CHARS)
     minimise_all: bool = False
 
     @model_validator(mode="after")

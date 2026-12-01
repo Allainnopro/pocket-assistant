@@ -257,7 +257,7 @@ pub fn run_tool(tool: String, args: Value) -> Result<String, String> {
             }
             let mut link_only = args.clone();
             link_only.as_object_mut().ok_or("Arguments must be an object")?.remove("query");
-            let url = check_youtube_url(&one_string(&link_only, "url", 2000)?)?;
+            let url = check_youtube_url(&one_string(&link_only, "url", 4000)?)?;
             open_url(&url)?;
             Ok("Opened YouTube".to_string())
         }
@@ -816,6 +816,15 @@ mod tests {
         assert!(bad.contains("youtube.com"), "{bad}");
         assert!(run_tool("play_youtube".into(), json!({"query": 5, "url": "https://www.youtube.com/x"})).is_err());
         assert!(run_tool("play_youtube".into(), json!({"url": "https://www.youtube.com/x", "extra": 1})).is_err());
+    }
+
+    #[test]
+    fn youtube_link_limit_fits_an_engine_search_url() {
+        // an emoji query encodes to about 2,400 characters: past the shape check, refused only by the host check
+        let long = format!("https://evil.com/{}", "x".repeat(3000));
+        assert!(run_tool("play_youtube".into(), json!({"url": long})).unwrap_err().contains("youtube.com"));
+        let too_long = format!("https://evil.com/{}", "x".repeat(4000));
+        assert!(run_tool("play_youtube".into(), json!({"url": too_long})).unwrap_err().contains("longer than 4000"));
     }
 
     #[test]

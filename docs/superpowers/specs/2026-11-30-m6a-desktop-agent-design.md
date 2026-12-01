@@ -171,3 +171,4 @@ Ctrl+Alt+Space → bar window (Tauri, transparent, always on top, bottom-right)
 9. **A successful run's line stays about 1.5 s** before the bar hides.
 10. **Esc or blur cancels an in-flight command.**
 11. **Long searches and previews run asynchronously,** so `find_file` cannot freeze the UI, and the search deadline is checked inside the directory loop.
+12. **`commands.llm_call_id` is unused for now:** `CallResult` does not expose the ledger id, so the column stays empty.

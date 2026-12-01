@@ -13,6 +13,13 @@ test("open picks website, folder or app", () => {
   expect(matchPattern("open spotify")).toMatchObject({ tool: "open_app", args: { name: "spotify" } })
 })
 
+test("a file name is an app, not a website", () => {
+  expect(matchPattern("open readme.md")).toMatchObject({ tool: "open_app" })
+  expect(matchPattern("open notepad.exe")).toMatchObject({ tool: "open_app" })
+  expect(matchPattern("open www.notes.md")).toMatchObject({ tool: "open_website" })
+  expect(matchPattern("open https://x.io/a.pdf")).toMatchObject({ tool: "open_website" })
+})
+
 test("shell-looking input stays a plain app name", () => {
   const text = "open notepad & del C:/x `rm -rf`"
   expect(matchPattern(text)).toMatchObject({ tool: "open_app", args: { name: text.slice(5) } })

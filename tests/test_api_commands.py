@@ -108,7 +108,7 @@ def test_youtube_found_adds_watch_url(api, monkeypatch):
 
 
 @pytest.mark.parametrize("result,key,reason", [
-    (YouTubeError("quota"), "AIza" + "x" * 35, "quota"),
+    (YouTubeError("quota or key refused"), "AIza" + "x" * 35, "quota or key refused"),
     (None, "AIza" + "x" * 35, "no match"),
     (None, None, "key"),
 ])

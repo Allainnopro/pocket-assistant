@@ -42,6 +42,8 @@ def test_tier_comes_from_table_not_reply():
     reply("open_website", {"url": "javascript:alert(1)"}),
     reply("open_website", {"url": "file:///c:/x"}),
     reply("web_search", {"query": "a" * 201}),
+    reply("open_app", {"name": "a" * 101}),
+    reply("arrange_windows", {"left": "a" * 101, "right": "b"}),
     reply("arrange_windows", {}),
     reply("arrange_windows", {"left": "a"}),
     reply("arrange_windows", {"left": "a", "right": "b", "minimise_all": True}),

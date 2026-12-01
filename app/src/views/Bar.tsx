@@ -18,6 +18,15 @@ type View =
   | { kind: "confirm"; run: Run & { id: number }; windows: string }
   | { kind: "files"; files: { name: string; path: string }[]; selected: number }
 
+/** The confirm row's question, built from the tool and args, never from the model's own wording. */
+export function confirmHeadline(run: { tool: string; args: Record<string, unknown> }) {
+  if (run.tool === "close_app") return "Close these windows?"
+  if (run.tool === "arrange_windows") {
+    return run.args.minimise_all ? "Minimise all windows?" : `Put ${String(run.args.left)} left, ${String(run.args.right)} right?`
+  }
+  return "Make this change?"
+}
+
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /** `find_file` answers with one `name<TAB>path` line per hit. */
@@ -40,7 +49,8 @@ export function Bar() {
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const input = useRef<HTMLInputElement>(null)
   const signedIn = useRef(false)
-  signedIn.current = password !== null
+  const signedOut = password === null
+  signedIn.current = !signedOut
   const viewRef = useRef(view)
   viewRef.current = view
 
@@ -51,7 +61,9 @@ export function Bar() {
   }, [])
 
   // sign in with the connection the app remembers (the dashboard's own), retrying while the engine is away
+  // (it restarts when a 401 signs the bar out)
   useEffect(() => {
+    if (!signedOut) return
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | undefined
     async function attempt() {
@@ -68,7 +80,7 @@ export function Bar() {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [signIn])
+  }, [signIn, signedOut])
 
   const outcome = useCallback(
     async (id: number | null, status: "ok" | "refused" | "failed" | "cancelled", detail: string) => {
@@ -242,7 +254,8 @@ export function Bar() {
         {view.kind === "confirm" && (
           <div className="flex items-center gap-3 border-b border-line bg-hover px-3 py-2">
             <div className="min-w-0 flex-1">
-              <p className="font-medium">{view.run.say}</p>
+              <p className="font-medium">{confirmHeadline(view.run)}</p>
+              {view.run.say && <p className="truncate text-xs text-mist-2">{view.run.say}</p>}
               <p className="truncate text-xs text-mist-2">{view.windows}</p>
             </div>
             <Button size="sm" data-selected="true" onClick={() => void confirm()} className="border border-mist font-medium ring-2 ring-mist/40 disabled:opacity-80">
@@ -273,6 +286,10 @@ export function Bar() {
                placeholder="What should I do?" value={text}
                onChange={(e) => {
                  setText(e.target.value)
+                 if (view.kind === "confirm") {
+                   cancelConfirm() // a new command withdraws the old change: Enter must not run it
+                   setView({ kind: "idle" })
+                 }
                  if (view.kind === "files" || (view.kind === "say" && !busy.current)) setView({ kind: "idle" })
                }}
                className="bg-transparent px-3 py-3 text-mist outline-none placeholder:text-mist-2" />

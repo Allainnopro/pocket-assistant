@@ -100,7 +100,7 @@ export function Settings() {
             {anthropic.key_saved ? ok("Key saved") : needsFix("No key yet", "on the VM, as pocket: assistant set-key anthropic (see deploy/README.md)")}
           </Connection>
           <Connection name="YouTube" detail="Finds the exact video for play commands" style={step(4)}>
-            {youtube.key_saved ? ok("Key saved") : needsFix("No key yet", "on the VM, as pocket: assistant set-key youtube (see deploy/README.md)")}
+            {youtube?.key_saved ? ok("Key saved") : needsFix("No key yet", "on the VM, as pocket: assistant set-key youtube (see deploy/README.md)")}
           </Connection>
           <Connection name="Telegram" style={step(4)}>
             {telegram.paired ? ok("Paired") : <span className="text-mist-2">Arrives with Telegram</span>}

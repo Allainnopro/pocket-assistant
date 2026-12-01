@@ -4,9 +4,9 @@ import { beforeEach, expect, test, vi, type Mock } from "vitest"
 import { AuthProvider } from "@/api/auth"
 import { fakeFetch } from "@/test/fakeFetch"
 import { inTheApp } from "@/test/tauri"
-import { Bar, HIDE_MS } from "./Bar"
+import { Bar, confirmHeadline, HIDE_MS } from "./Bar"
 
-type Reply = Record<string, unknown> | Error
+type Reply = Record<string, unknown> | Error | Response
 let proposal: Reply
 let hold: Promise<void> | null // makes the engine answer late
 let tools: Record<string, (args: Record<string, unknown>) => unknown>
@@ -23,6 +23,7 @@ async function setup() {
     if (path === "/api/commands") {
       await hold
       if (proposal instanceof Error) throw proposal
+      if (proposal instanceof Response) return proposal
       return Response.json(proposal)
     }
     return Response.json({ ok: true })
@@ -70,7 +71,7 @@ test("Enter twice on a confirm row runs the tool once", async () => {
   tools["run_tool:close_app"] = run
   const { calls, user } = await setup()
   await user.type(screen.getByRole("textbox"), "close spotify{Enter}")
-  await screen.findByText("Close Spotify?")
+  await screen.findByText("Close these windows?")
   await user.keyboard("{Enter}{Enter}")
   expect(run).toHaveBeenCalledTimes(1)
   release()
@@ -165,7 +166,7 @@ test("a change proposal asks first: preview, then Enter runs", async () => {
   tools["run_tool:close_app"] = run
   const { calls, user } = await setup()
   await user.type(screen.getByRole("textbox"), "close spotify{Enter}")
-  expect(await screen.findByText("Close Spotify?")).toBeInTheDocument()
+  expect(await screen.findByText("Close these windows?")).toBeInTheDocument()
   expect(screen.getByText("Spotify Premium")).toBeInTheDocument()
   expect(run).not.toHaveBeenCalled()
   expect(screen.getByRole("button", { name: /confirm/i })).toHaveAttribute("data-selected", "true")
@@ -182,7 +183,7 @@ test("Esc on a confirm posts cancelled and never runs the tool", async () => {
   tools["run_tool:close_app"] = run
   const { calls, user } = await setup()
   await user.type(screen.getByRole("textbox"), "close spotify{Enter}")
-  await screen.findByText("Close Spotify?")
+  await screen.findByText("Close these windows?")
   await user.keyboard("{Escape}")
   await waitFor(() => expect(posts(calls, "/outcome")).toHaveLength(1))
   expect(await posts(calls, "/outcome")[0].json()).toMatchObject({ status: "cancelled" })
@@ -269,4 +270,34 @@ test("two fast clicks on a file open it once", async () => {
   await user.dblClick(row)
   release()
   expect(invoke.mock.calls.filter((c) => c[0] === "open_found")).toHaveLength(1)
+})
+
+test("typing over a confirm row withdraws it: Enter runs nothing old and posts cancelled", async () => {
+  proposal = { id: 5, tool: "close_app", args: { name: "spotify" }, tier: "change", say: "Close Spotify?" }
+  tools["preview_tool:close_app"] = () => "Spotify"
+  const run = vi.fn()
+  tools["run_tool:close_app"] = run
+  const { calls, user } = await setup()
+  await user.type(screen.getByRole("textbox"), "close spotify{Enter}")
+  await screen.findByText("Close these windows?")
+  proposal = { offline: "error", say: "x" }
+  await user.type(screen.getByRole("textbox"), "hello{Enter}")
+  await waitFor(() => expect(posts(calls, "/outcome")).toHaveLength(1))
+  expect(await posts(calls, "/outcome")[0].json()).toMatchObject({ status: "cancelled" })
+  expect(run).not.toHaveBeenCalled()
+})
+
+test("the confirm headline comes from the tool and args, not the model's words", () => {
+  expect(confirmHeadline({ tool: "close_app", args: { name: "x" } })).toBe("Close these windows?")
+  expect(confirmHeadline({ tool: "arrange_windows", args: { minimise_all: true } })).toBe("Minimise all windows?")
+  expect(confirmHeadline({ tool: "arrange_windows", args: { left: "code", right: "chrome" } })).toBe("Put code left, chrome right?")
+})
+
+test("a 401 signs the bar out, and it signs in again", async () => {
+  proposal = new Response("{}", { status: 401 })
+  const { user } = await setup()
+  const logins = () => invoke.mock.calls.filter((c) => c[0] === "load_connection").length
+  expect(logins()).toBe(1)
+  await user.type(screen.getByRole("textbox"), "open spotify{Enter}")
+  await waitFor(() => expect(logins()).toBe(2))
 })

@@ -48,7 +48,7 @@ def test_errors_never_carry_the_key():
     def down(url, t):
         raise OSError(f"failed {url}")
 
-    for fetch, reason in [(quota, "quota"), (down, "network"), (lambda u, t: b"not json", "bad response"),
+    for fetch, reason in [(quota, "quota or key refused"), (down, "network"), (lambda u, t: b"not json", "bad response"),
                           (lambda u, t: b'{"items":[{}]}', "bad response")]:
         with pytest.raises(YouTubeError) as e:
             find_video("x", KEY, fetch)

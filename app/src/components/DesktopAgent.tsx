@@ -48,6 +48,7 @@ export function DesktopAgent({ style }: { style: (n: number) => CSSProperties })
       await queryClient.invalidateQueries({ queryKey: keys.hotkeyError })
     } catch (err) {
       setRefused(message(err))
+      await queryClient.invalidateQueries({ queryKey: keys.hotkeyError })
     }
   }
 

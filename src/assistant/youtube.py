@@ -48,7 +48,7 @@ def find_video(query: str, key: str, fetch: Callable[[str, float], bytes] = _url
     try:
         raw = fetch(f"{API}?{urlencode(params, quote_via=quote)}", TIMEOUT)
     except urllib.error.HTTPError as e:
-        raise YouTubeError("quota" if e.code == 403 else f"http {e.code}") from None
+        raise YouTubeError("quota or key refused" if e.code == 403 else f"http {e.code}") from None
     except Exception:  # network/timeout: the exception text can hold the URL, so drop it
         raise YouTubeError("network") from None
     try:

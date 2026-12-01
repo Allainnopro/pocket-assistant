@@ -28,7 +28,7 @@ pub fn connection_names(debug: bool) -> (&'static str, &'static str) {
     if debug { ("app-dev.json", "device-key-dev") } else { ("app.json", "device-key") }
 }
 
-pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Space";
+pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+J";
 
 #[derive(Serialize, Deserialize)]
 struct SavedHotkey {
@@ -59,7 +59,7 @@ pub fn save_hotkey(file: &Path, combo: &str) -> Result<(), String> {
 /// A hotkey needs at least one modifier: a bare key would steal ordinary typing everywhere.
 pub fn parse_hotkey(combo: &str) -> Result<tauri_plugin_global_shortcut::Shortcut, String> {
     let shortcut: tauri_plugin_global_shortcut::Shortcut =
-        combo.trim().parse().map_err(|e| format!("Not a valid hotkey ({e}). Try something like Ctrl+Alt+Space"))?;
+        combo.trim().parse().map_err(|e| format!("Not a valid hotkey ({e}). Try something like Ctrl+Alt+J"))?;
     if shortcut.mods.is_empty() {
         return Err("A hotkey needs Ctrl, Alt, Shift or Win plus a key".to_string());
     }
@@ -235,11 +235,11 @@ mod tests {
     #[test]
     fn the_hotkey_defaults_then_is_saved() {
         let file = scratch().join("hotkey.json");
-        assert_eq!(load_hotkey(&file), "Ctrl+Alt+Space");
+        assert_eq!(load_hotkey(&file), "Ctrl+Alt+J");
         save_hotkey(&file, "Ctrl+Shift+K").unwrap();
         assert_eq!(load_hotkey(&file), "Ctrl+Shift+K");
         std::fs::write(&file, "not json").unwrap();
-        assert_eq!(load_hotkey(&file), "Ctrl+Alt+Space");
+        assert_eq!(load_hotkey(&file), "Ctrl+Alt+J");
     }
 
     #[test]

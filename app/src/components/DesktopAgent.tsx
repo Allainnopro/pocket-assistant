@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { TriangleAlert } from "lucide-react"
-import { useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react"
+import { useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react"
 import { keys } from "@/api/keys"
 import { Button } from "@/components/ui/button"
-import { invoke, isTauri } from "@/lib/tauri"
+import { ToggleButton } from "@/components/profile/Pills"
+import { invoke, isTauri, listen } from "@/lib/tauri"
 
 const MODIFIER_KEYS = new Set(["Control", "Alt", "Shift", "Meta", "AltGraph"])
 
@@ -34,6 +35,18 @@ export function DesktopAgent({ style }: { style: (n: number) => CSSProperties })
   const [recording, setRecording] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
   const [apps, setApps] = useState<{ busy: boolean; text: string | null }>({ busy: false, text: null })
+  const remote = useQuery({ queryKey: keys.remote, queryFn: () => invoke<boolean>("get_remote"), enabled: inApp })
+  // the tray tick changes it too
+  useEffect(() => (inApp ? listen("remote-changed", () => void queryClient.invalidateQueries({ queryKey: keys.remote })) : undefined),
+    [inApp, queryClient])
+
+  async function toggleRemote() {
+    try {
+      await invoke("set_remote", { on: !remote.data })
+    } finally {
+      await queryClient.invalidateQueries({ queryKey: keys.remote })
+    }
+  }
 
   async function record(e: KeyboardEvent) {
     e.preventDefault()
@@ -84,6 +97,12 @@ export function DesktopAgent({ style }: { style: (n: number) => CSSProperties })
           <TriangleAlert className="size-4 shrink-0" aria-hidden />{text}
         </span>
       ))}
+      <Row name="Remote mode (Telegram)" style={style(3)}>
+        <span className="text-xs text-mist-2">Runs harmless commands from Telegram; keeps this computer awake</span>
+        <ToggleButton selected={remote.data === true} disabled={remote.data === undefined} onClick={toggleRemote}>
+          {remote.data ? "On" : "Off"}
+        </ToggleButton>
+      </Row>
       <Row name="Apps the bar can open" style={style(3)}>
         {apps.text && <span className="text-mist-2">{apps.text}</span>}
         <Button size="xs" variant="outline" disabled={apps.busy} onClick={refresh}>Refresh app list</Button>

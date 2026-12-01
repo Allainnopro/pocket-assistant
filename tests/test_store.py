@@ -514,3 +514,11 @@ def test_v12_adds_the_telegram_alerts_table(tmp_path):
     with pytest.raises(sqlite3.IntegrityError):
         store.conn.execute("INSERT INTO telegram_alerts (kind, ref, sent_at) VALUES ('other', 'x', 'now')")
     store.close()
+
+
+def test_v13_adds_remote_mode_and_command_source(tmp_path):
+    store = Store(tmp_path / "a.db")
+    assert store.conn.execute("SELECT remote_on FROM devices").fetchall() == []
+    cid = store.add_command(device_id=None, text="x", tool=None, args={}, tier=None, status="none")
+    assert store.conn.execute("SELECT source FROM commands WHERE id = ?", (cid,)).fetchone()[0] == "bar"
+    store.close()

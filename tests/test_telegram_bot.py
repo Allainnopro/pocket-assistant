@@ -103,7 +103,6 @@ def test_urgent_shows_sender_and_subject_never_the_body(api):
 def test_status_and_free_text(api):
     pair(api)
     assert "Last sync" in run(api, "/status")[0][1]
-    assert run(api, "what's up")[0][1] == bot.HINT
     assert run(api, "/today@pocket_bot")[0][1] != bot.HINT  # commands may carry the bot's name
 
 
@@ -202,3 +201,19 @@ def test_flagged_mail_never_shows_its_subject(api):  # final review 3
 def test_status_shows_spotify(api):
     pair(api)
     assert "Spotify: not set up" in run(api, "/status")[0][1]
+
+
+
+def test_free_text_becomes_a_remote_command(api, monkeypatch):
+    pair(api)
+    asked = []
+    monkeypatch.setattr(bot, "queue_remote", lambda db, ctx, text: asked.append(text) or "Sent to laptop: ok")
+    assert run(api, "play skyfall on spotify")[0][1] == "Sent to laptop: ok"
+    assert run(api, "open notepad", chat=STRANGER) == []
+    assert asked == ["play skyfall on spotify"]
+    assert "Last sync" in run(api, "/status")[0][1] and asked == ["play skyfall on spotify"]
+
+
+def test_an_unknown_slash_command_gets_the_hint(api):
+    pair(api)
+    assert run(api, "/help")[0][1] == bot.HINT

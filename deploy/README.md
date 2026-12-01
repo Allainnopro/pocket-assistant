@@ -287,6 +287,18 @@ Needs Spotify Premium on the account that owns the developer app.
 6. Settings shows Spotify as "Connected · sign in again by <date>" (Spotify's sign-in lasts 6 months; run step 5
    again before then). Rebuild the viewer apps, open Spotify on the laptop, and try `play Skyfall on Spotify`.
 
+### Using remote mode (M6 part 2b)
+
+1. Update the engine (migration v13 adds a remote-mode flag per device and a source per command), then rebuild
+   both viewer apps.
+2. On the laptop: tray icon → tick **Remote mode (Telegram)**, or Settings → Desktop agent → Remote mode **On**.
+   While it is on, Windows doesn't go to sleep (the screen still turns off).
+3. Send the bot a normal message, e.g. `play Skyfall by Adele on Spotify` or `open Downloads`. The bot answers
+   "Sent to <laptop name>", the laptop's bar shows "From Telegram" with the result, and the result comes back to
+   the chat. Add `on <name>` to pick a machine when both are in remote mode.
+4. Only harmless commands run remotely; closing apps or arranging windows answers "That needs a confirm at the
+   laptop". A command no machine takes within a minute expires and the bot says so.
+
 ## Backups and restoring one
 
 The engine saves a copy every night at 03:00 (Ho Chi Minh City time) to

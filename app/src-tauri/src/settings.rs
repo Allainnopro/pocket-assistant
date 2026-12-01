@@ -40,6 +40,29 @@ pub fn hotkey_file_name(debug: bool) -> &'static str {
     if debug { "hotkey-dev.json" } else { "hotkey.json" }
 }
 
+#[derive(Serialize, Deserialize)]
+struct SavedRemote {
+    remote: bool,
+}
+
+/// Remote mode's file: per machine, beside the hotkey's; debug builds get their own.
+pub fn remote_file_name(debug: bool) -> &'static str {
+    if debug { "remote-dev.json" } else { "remote.json" }
+}
+
+/// Off unless this machine switched it on (no file, or a file that isn't ours, is off).
+pub fn load_remote(file: &Path) -> bool {
+    std::fs::read_to_string(file).ok().and_then(|text| serde_json::from_str::<SavedRemote>(&text).ok()).is_some_and(|s| s.remote)
+}
+
+pub fn save_remote(file: &Path, on: bool) -> Result<(), String> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("Can't create {}: {e}", dir.display()))?;
+    }
+    let text = serde_json::to_string(&SavedRemote { remote: on }).expect("remote serializes");
+    std::fs::write(file, text).map_err(|e| format!("Can't write {}: {e}", file.display()))
+}
+
 /// The saved combo, or the default when there is none or the file isn't ours.
 pub fn load_hotkey(file: &Path) -> String {
     std::fs::read_to_string(file)
@@ -142,6 +165,21 @@ const REFUSAL: &str = "Enter your engine's Tailscale name, like my-vm.tail1234.t
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn remote_mode_is_off_until_saved_and_round_trips() {
+        let dir = std::env::temp_dir().join(format!("pa-remote-{}", std::process::id()));
+        let file = dir.join(remote_file_name(false));
+        assert!(!load_remote(&file), "off by default");
+        save_remote(&file, true).unwrap();
+        assert!(load_remote(&file));
+        save_remote(&file, false).unwrap();
+        assert!(!load_remote(&file));
+        std::fs::write(&file, "not json").unwrap();
+        assert!(!load_remote(&file), "a file that isn't ours means off");
+        assert_ne!(remote_file_name(true), remote_file_name(false));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     static NEXT: AtomicUsize = AtomicUsize::new(0);
 

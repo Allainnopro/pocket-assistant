@@ -335,6 +335,13 @@ def _v12_telegram_alerts(conn: sqlite3.Connection) -> None:
     )
 
 
+def _v13_remote(conn: sqlite3.Connection) -> None:
+    """Remote mode (M6 part 2b): which devices take commands from Telegram, and where a command came from."""
+    conn.execute("ALTER TABLE devices ADD COLUMN remote_on INTEGER NOT NULL DEFAULT 0")
+    conn.execute("ALTER TABLE commands ADD COLUMN source TEXT NOT NULL DEFAULT 'bar'")
+    conn.execute("ALTER TABLE commands ADD COLUMN claimed_at TEXT")  # a remote command its machine began to run
+
+
 MIGRATIONS: list[Migration] = [
     Migration("v1: drop recipient lists and own sent mail", _v1_drop_recipient_lists),
     Migration("v2: vacuum away the dropped data", _v2_vacuum, transactional=False),
@@ -348,6 +355,7 @@ MIGRATIONS: list[Migration] = [
     Migration("v10: universal kinds and places", _v10_universal_places),
     Migration("v11: commands", _v11_commands),
     Migration("v12: telegram alerts", _v12_telegram_alerts),
+    Migration("v13: remote mode", _v13_remote),
 ]
 
 BODY_RETENTION_DAYS = 7
@@ -600,12 +608,12 @@ class Store:
     # --- desktop agent commands ------------------------------------------------
 
     def add_command(self, *, device_id: int | None, text: str, tool: str | None, args: dict,
-                    tier: str | None, status: str, llm_call_id: int | None = None) -> int:
+                    tier: str | None, status: str, llm_call_id: int | None = None, source: str = "bar") -> int:
         with self.conn:
             return self.conn.execute(
-                """INSERT INTO commands (device_id, text, tool, args, tier, status, llm_call_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                (device_id, text, tool, json.dumps(args, ensure_ascii=False), tier, status, llm_call_id),
+                """INSERT INTO commands (device_id, text, tool, args, tier, status, llm_call_id, source)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (device_id, text, tool, json.dumps(args, ensure_ascii=False), tier, status, llm_call_id, source),
             ).lastrowid
 
     def set_command_outcome(self, command_id: int, status: str, detail: str | None) -> bool:
@@ -619,7 +627,7 @@ class Store:
 
     def recent_commands(self, limit: int) -> list[sqlite3.Row]:
         return self.conn.execute(
-            """SELECT id, created_at, device_id, text, tool, args, tier, status, detail
+            """SELECT id, created_at, device_id, text, tool, args, tier, status, detail, source
                FROM commands ORDER BY id DESC LIMIT ?""", (limit,)).fetchall()
 
     def purge_old_commands(self, days: int = COMMAND_RETENTION_DAYS) -> int:

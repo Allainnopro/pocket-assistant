@@ -19,6 +19,7 @@ from ..llm import LlmError, call_logged
 from ..vault import load
 from ..spotify import SpotifyError
 from ..youtube import YouTubeError, find_video, search_url, watch_url
+from . import remote
 from .api_deps import Authorized, Ctx, Db
 from .api_spotify import REASONS, TROUBLE, note_error
 
@@ -57,6 +58,7 @@ class CommandRow(BaseModel):
     tier: str | None
     status: str
     detail: str | None
+    source: str = "bar"  # bar or telegram
 
 
 def _with_video_url(args: dict, say: str) -> tuple[dict, str]:
@@ -89,11 +91,12 @@ def _with_spotify_uri(args: dict, say: str, ctx, db) -> tuple[dict, str]:
     return {**args, "uri": found[0], "name": found[1]}, say
 
 
-@router.post("/api/commands")
-def propose(body: CommandIn, who: Authorized, ctx: Ctx, db: Db) -> Proposed | Offline:
+def ask(ctx, db, text: str) -> Offline | tuple[str | None, dict, str | None, str]:
+    """The AI step shared by the bar and Telegram: (tool, args, tier, say), with the YouTube or Spotify
+    lookup already done, or Offline."""
     if ctx.llm is None:
         return Offline(offline="error", say="AI is not available.")
-    request = command_request(body.text, ctx.cfg.llm.extract_model)
+    request = command_request(text, ctx.cfg.llm.extract_model)
     try:
         result = call_logged(db, ctx.llm, request, parse_command, caps=ctx.cfg.llm.caps, now_utc=ctx.clock())
     except CapReached:
@@ -108,11 +111,20 @@ def propose(body: CommandIn, who: Authorized, ctx: Ctx, db: Db) -> Proposed | Of
         args, say = _with_video_url(args, say)
     elif proposal.tool == "play" and args["platform"] == "spotify":
         args, say = _with_spotify_uri(args, say, ctx, db)
-    cid = db.add_command(device_id=who.device_id, text=body.text, tool=proposal.tool, args=args,
-                         tier=proposal.tier, status="proposed" if proposal.tool else "none")
-    if proposal.tool is None:
+    return proposal.tool, args, proposal.tier, say
+
+
+@router.post("/api/commands")
+def propose(body: CommandIn, who: Authorized, ctx: Ctx, db: Db) -> Proposed | Offline:
+    answer = ask(ctx, db, body.text)
+    if isinstance(answer, Offline):
+        return answer
+    tool, args, tier, say = answer
+    cid = db.add_command(device_id=who.device_id, text=body.text, tool=tool, args=args,
+                         tier=tier, status="proposed" if tool else "none")
+    if tool is None:
         return Proposed(id=cid, tool=None, say=say)
-    return Proposed(id=cid, tool=proposal.tool, args=args, tier=proposal.tier, say=say)
+    return Proposed(id=cid, tool=tool, args=args, tier=tier, say=say)
 
 
 @router.post("/api/commands/{command_id}/outcome")
@@ -122,6 +134,7 @@ def record_outcome(command_id: int, body: Outcome, _: Authorized, db: Db) -> dic
         if known is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "No such command.")
         raise HTTPException(status.HTTP_409_CONFLICT, "That command already has an outcome.")
+    remote.relay_outcome(db, command_id, body.status, body.detail)
     return {"ok": True}
 
 

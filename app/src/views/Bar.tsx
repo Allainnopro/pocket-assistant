@@ -1,10 +1,11 @@
 import { cn } from "cn"
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react"
 import { useAuth } from "@/api/auth"
+import { connectEvents } from "@/api/events"
 import { APP_RETRY_MS } from "@/api/online"
 import { Button } from "@/components/ui/button"
 import { matchPattern } from "@/lib/patterns"
-import { invoke, type Connection } from "@/lib/tauri"
+import { invoke, listen, type Connection } from "@/lib/tauri"
 
 export const HIDE_MS = 1500 // how long a finished run stays visible, like a toast
 const REQUEST_MS = 20_000 // longer than the engine's worst case (10 s AI + 5 s YouTube)
@@ -40,7 +41,7 @@ function parseFiles(text: string) {
 /** The command bar (its own Tauri window, `#/bar`): type, Enter, and the engine picks one tool. The window sits
  * bottom-right: confirm row on top, then the suggestion or result, then the input. */
 export function Bar() {
-  const { client, password, signIn } = useAuth()
+  const { client, password, signIn, baseUrl, fetch: authFetch } = useAuth()
   const [text, setText] = useState("")
   const [view, setView] = useState<View>({ kind: "idle" })
   const busy = useRef(false) // a second Enter while a request or run is in flight does nothing
@@ -159,12 +160,73 @@ export function Bar() {
       void outcome(r.id, failed ? "failed" : "ok", done)
       if (r.tool === "find_file") return setView({ kind: "files", files: parseFiles(done), selected: 0 })
       setView({ kind: "say", text: done, note, failed })
+      clearTimeout(hideTimer.current)
       hideTimer.current = setTimeout(hide, HIDE_MS)
     } catch (error) {
       void outcome(r.id, "failed", reason(error))
       setView({ kind: "say", text: reason(error), note, failed: true })
     }
   }
+
+  // Remote mode (switched on in the tray or Settings, on this machine only): tell the engine, and while on, run
+  // the Telegram commands meant for this machine like typed ones, with the bar shown so they are seen here.
+  async function runRemote(event: { id: number; tool: string; args: Record<string, unknown>; say: string }) {
+    // the owner is using the bar here: never replace their confirm, file list or pending request
+    if (busy.current || asking.current || viewRef.current.kind === "confirm" || viewRef.current.kind === "files") {
+      return void outcome(event.id, "refused", "the bar is in use at the laptop")
+    }
+    // claim first: an event that arrives late (a laptop waking up) finds the minute gone and runs nothing
+    const claimed = await client.POST("/api/commands/{command_id}/claim", { params: { path: { command_id: event.id } } })
+      .catch(() => null)
+    if (!claimed?.response.ok) return
+    busy.current = true
+    try {
+      await invoke("reveal_bar").catch(() => {})
+      await run({ id: event.id, tool: event.tool, args: event.args, say: event.say }, "From Telegram")
+    } finally {
+      busy.current = false
+    }
+  }
+  const runRemoteRef = useRef(runRemote)
+  runRemoteRef.current = runRemote
+  useEffect(() => {
+    if (signedOut) return
+    let events: AbortController | null = null
+    let cancelled = false
+    let latest = 0 // quick on/off/on switches: only the last sync may open (or close) the stream
+    async function sync() {
+      const seq = ++latest
+      const on = await invoke<boolean>("get_remote").catch(() => false)
+      if (cancelled || seq !== latest) return
+      const { data } = await client.POST("/api/remote", { body: { on } }).catch(() => ({ data: undefined }))
+      if (cancelled || seq !== latest) return
+      events?.abort()
+      events = null
+      if (!on || !data) return
+      const mine = data.device_id
+      const controller = new AbortController()
+      events = controller
+      connectEvents({
+        fetch: authFetch,
+        url: `${baseUrl}/api/events`,
+        getPassword: () => password,
+        onEvent: (event) => {
+          if (event.kind !== "remote_command" || event.device_id !== mine) return
+          void runRemoteRef.current(event)
+        },
+        onReconnect: () => {},
+        onUnauthorized: () => controller.abort(),
+        signal: controller.signal,
+      })
+    }
+    void sync()
+    const stop = listen("remote-changed", () => void sync())
+    return () => {
+      cancelled = true
+      stop()
+      events?.abort()
+    }
+  }, [signedOut, client, baseUrl, authFetch, password])
 
   async function propose(r: Run & { id: number }, tier: string | null | undefined, generationAtStart: number) {
     if (tier !== "change") return run(r)

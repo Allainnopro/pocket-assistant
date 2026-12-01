@@ -47,7 +47,8 @@ Budget: LLM soft cap $5/month and $1/day in config.toml (the $10 soft cap arrive
 - **Out of v1:** reading chat apps, phone notifications, news, and voice (voice is v2).
 - **Done 2026-11-30:** the "universal profile" (several levels, interest catalogue, 19 formats, several homes from a GeoNames place list; places stored as facts and judged against homes at scoring time), merged in PR #10 and live on the VM. Spec: `docs/superpowers/specs/2026-11-30-universal-profile-design.md`.
 - **Done 2026-12-01:** app commands limited to their windows (AppManifest) and a CSP (PR #16); command-bar platforms (PR #15).
-- **Next up:** M6 part 2b (remote mode: Telegram commands reach the laptop), after 2a is live. The M5 live checks are skipped for now by the owner's choice.
+- **Done 2026-12-01:** M6 part 2a Telegram chat and alerts (PR #17), Spotify autoplay (PRs #18–#20).
+- **Next up:** M6 part 2c (presence routing and template reports), after 2b (remote mode, spec `docs/superpowers/specs/2026-12-01-m6c-remote-mode-design.md`) is live. The M5 live checks are skipped for now by the owner's choice.
 
 ## How to work with the owner
 - Explain every non-trivial change like a senior engineer teaching a student: what it does, why this design, what the tradeoff is. Keep it simple.
@@ -71,6 +72,7 @@ src/assistant/  models.py config.py gmail_imap.py gmail_message.py parser.py sto
                 notify.py (Telegram Bot API client, safe HTML) engine/telegram_bot.py (pairing, commands, polling)
                 engine/telegram_alerts.py (urgent-email and deadline alerts)
                 spotify.py (Spotify sign-in, find, play) engine/api_spotify.py (play endpoint, sign-in state)
+                engine/remote.py (remote mode: target, queue, expiry) engine/api_remote.py (a device's remote flag)
 app/            the dashboard (React + Vite); app/src-tauri/ the desktop app (Tauri 2: tray, connects to the engine)
                 app/src-tauri/src/tools.rs (the laptop tools and their confirms), settings.rs (per-machine hotkey)
 app/src/        views/Bar.tsx (the hotkey command bar), lib/patterns.ts (offline command patterns)

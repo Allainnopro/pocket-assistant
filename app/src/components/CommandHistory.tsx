@@ -19,6 +19,7 @@ export function CommandHistory() {
         <li key={row.id} className="flex items-center justify-between gap-4 border-t border-line py-2 text-sm">
           <span className="min-w-0 truncate text-mist" title={row.text}>{row.text}</span>
           <span className="flex shrink-0 items-center gap-3 text-xs text-mist-2">
+            {row.source === "telegram" && <span>from Telegram</span>}
             <code>{row.tool ?? "no tool"}</code>
             <span>{row.status}</span>
             <span className="tabular-nums">{utcStamp(row.created_at)}</span>

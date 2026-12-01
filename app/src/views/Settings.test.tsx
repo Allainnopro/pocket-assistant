@@ -407,7 +407,9 @@ let hotkey: string
 let startupError: string | null
 let setResult: string | null // an error text, or null for success
 
+let remote = false
 function inApp() {
+  remote = false
   hotkey = "Ctrl+Alt+Space"
   startupError = null
   setResult = null
@@ -420,12 +422,28 @@ function inApp() {
       return undefined
     }
     if (cmd === "refresh_apps") return 42
+    if (cmd === "get_remote") return remote
+    if (cmd === "set_remote") {
+      remote = args?.on as boolean
+      return undefined
+    }
     throw new Error(`unexpected ${cmd}`)
   })
   inTheApp(invoke)
 }
 const desktop = async () => (await screen.findByText("Hotkey")).closest("[data-desktop-row]") as HTMLElement
 const recorderName = /Press the new combo/
+
+test("the remote mode switch shows its state and turns it on", async () => {
+  inApp()
+  render(settings())
+  const row = (await screen.findByText("Remote mode (Telegram)")).closest("[data-desktop-row]") as HTMLElement
+  const toggle = await within(row).findByRole("button", { name: "Off" })
+  expect(toggle).toHaveAttribute("aria-pressed", "false")
+  fireEvent.click(toggle)
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_remote", { on: true }))
+  expect(await within(row).findByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true")
+})
 
 test("the hotkey row shows the current combo", async () => {
   inApp()
@@ -500,7 +518,7 @@ test("outside the desktop app the hotkey and app list say where to set them", as
 const ROWS = [
   { id: 2, created_at: "2026-11-30 17:30:00", device_id: 1, text: "play Để Ai Cần", tool: "play_youtube", args: { query: "Để Ai Cần" }, tier: "harmless", status: "ok", detail: "" },
   { id: 1, created_at: "2026-11-29 02:05:00", device_id: 1, text: "close notepad", tool: "close_app", args: { name: "notepad" }, tier: "change", status: "cancelled", detail: null },
-  { id: 0, created_at: "2026-11-28 09:00:00", device_id: 1, text: "what is the weather", tool: null, args: null, tier: null, status: "none", detail: null },
+  { id: 0, created_at: "2026-11-28 09:00:00", device_id: 1, text: "what is the weather", tool: null, args: null, tier: null, status: "none", detail: null, source: "telegram" },
 ]
 
 test("history lists text, tool, outcome and time, newest first", async () => {
@@ -515,6 +533,8 @@ test("history lists text, tool, outcome and time, newest first", async () => {
   expect(within(rows[1]).getByText("close notepad")).toBeInTheDocument()
   expect(within(rows[1]).getByText("cancelled")).toBeInTheDocument()
   expect(within(rows[2]).getByText("no tool")).toBeInTheDocument()
+  expect(within(rows[2]).getByText("from Telegram")).toBeInTheDocument()
+  expect(within(rows[0]).queryByText("from Telegram")).toBeNull()
 })
 
 test("history asks for the latest 5 rows only and has an empty state", async () => {

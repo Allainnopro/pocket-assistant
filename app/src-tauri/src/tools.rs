@@ -134,6 +134,15 @@ fn platform_link(name: &str, kind: &str, query: &str, to: Option<&str>, spotify_
     Ok(template.replace("{to}", to).replace("{q}", &encode_query(query)))
 }
 
+/// A Spotify track or playlist the engine found: the app link when Spotify is installed, else the web player.
+fn spotify_target(uri: &str, installed: bool) -> Result<String, String> {
+    let (kind, id) = uri.strip_prefix("spotify:").and_then(|rest| rest.split_once(':')).ok_or("Not a Spotify link")?;
+    if !matches!(kind, "track" | "playlist") || id.len() != 22 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err("Only Spotify track and playlist links are allowed".to_string());
+    }
+    Ok(if installed { uri.to_string() } else { format!("https://open.spotify.com/{kind}/{id}") })
+}
+
 fn spotify_installed() -> bool {
     if APPS.lock().expect("apps lock").is_empty() {
         refresh_apps();
@@ -394,12 +403,15 @@ fn open_url(url: &str) -> Result<(), String> {
 pub fn run_tool(tool: String, args: Value) -> Result<String, String> {
     match tool.as_str() {
         "play" => {
-            let (object, query, platform) = platform_args(&args, &["url"])?;
-            // the engine's YouTube lookup sends the found video; anything else is built here from the list
-            let url = match optional_string(object, "url", 4000)? {
-                Some(url) if platform.eq_ignore_ascii_case("youtube") => check_youtube_url(&url)?,
-                Some(_) => return Err("`url` is only accepted for YouTube".to_string()),
-                None => platform_link(&platform, "play", &query, None, spotify_installed())?,
+            let (object, query, platform) = platform_args(&args, &["url", "uri", "name"])?;
+            optional_string(object, "name", MAX_QUERY)?; // display only: the bar shows it
+            // the engine's lookups send the found video (YouTube) or track/playlist (Spotify);
+            // anything else is built here from the list
+            let url = match (optional_string(object, "url", 4000)?, optional_string(object, "uri", 100)?) {
+                (Some(url), None) if platform.eq_ignore_ascii_case("youtube") => check_youtube_url(&url)?,
+                (None, Some(uri)) if platform.eq_ignore_ascii_case("spotify") => spotify_target(&uri, spotify_installed())?,
+                (None, None) => platform_link(&platform, "play", &query, None, spotify_installed())?,
+                _ => return Err("`url` is only for YouTube and `uri` only for Spotify".to_string()),
             };
             open_url(&url)?;
             Ok(format!("Opened {}", label(&platform)))
@@ -972,6 +984,21 @@ mod tests {
         APPS.lock().unwrap().clear();
         spotify_installed();
         assert!(!APPS.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn spotify_uris_open_in_the_app_or_on_the_web() {
+        let track = format!("spotify:track:{}", "A".repeat(22));
+        let playlist = format!("spotify:playlist:{}", "B".repeat(22));
+        assert_eq!(spotify_target(&track, true).unwrap(), track);
+        assert_eq!(spotify_target(&track, false).unwrap(), format!("https://open.spotify.com/track/{}", "A".repeat(22)));
+        assert_eq!(spotify_target(&playlist, false).unwrap(), format!("https://open.spotify.com/playlist/{}", "B".repeat(22)));
+        for bad in [format!("spotify:artist:{}", "A".repeat(22)), format!("spotify:track:{}", "A".repeat(21)),
+                    "https://open.spotify.com/track/x".to_string(), format!("spotify:track:{}!", "A".repeat(21))] {
+            assert!(spotify_target(&bad, true).is_err(), "{bad}");
+        }
+        assert!(run_tool("play".into(), json!({"query": "x", "platform": "youtube", "uri": track})).is_err());
+        assert!(run_tool("play".into(), json!({"query": "x", "platform": "spotify", "uri": "spotify:artist:x"})).is_err());
     }
 
     #[test]

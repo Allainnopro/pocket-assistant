@@ -138,12 +138,27 @@ export function Bar() {
     }
   }, [reset, cancelConfirm, abandon])
 
+  /** The laptop opened Spotify on the found track; the engine starts it on this computer's Spotify. */
+  async function startSpotify(args: Record<string, unknown>): Promise<{ text: string; failed: boolean }> {
+    const device = await invoke<string>("machine_name")
+    const { data, error } = await client.POST("/api/spotify/play", {
+      body: { uri: String(args.uri), device }, signal: AbortSignal.timeout(REQUEST_MS),
+    })
+    if (data) return { text: `Playing ${String(args.name ?? "it")} on Spotify`, failed: false }
+    const detail = (error as { detail?: unknown } | undefined)?.detail
+    return { text: typeof detail === "string" ? detail : "Spotify didn't start.", failed: true }
+  }
+
   async function run(r: Run, note?: string) {
     try {
-      const done = await invoke<string>("run_tool", { tool: r.tool, args: r.args })
-      void outcome(r.id, "ok", done)
+      let done = await invoke<string>("run_tool", { tool: r.tool, args: r.args })
+      let failed = false
+      if (r.tool === "play" && r.args.platform === "spotify" && typeof r.args.uri === "string") {
+        ;({ text: done, failed } = await startSpotify(r.args))
+      }
+      void outcome(r.id, failed ? "failed" : "ok", done)
       if (r.tool === "find_file") return setView({ kind: "files", files: parseFiles(done), selected: 0 })
-      setView({ kind: "say", text: done, note })
+      setView({ kind: "say", text: done, note, failed })
       hideTimer.current = setTimeout(hide, HIDE_MS)
     } catch (error) {
       void outcome(r.id, "failed", reason(error))

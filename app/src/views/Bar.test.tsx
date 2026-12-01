@@ -8,6 +8,7 @@ import { Bar, confirmHeadline, HIDE_MS } from "./Bar"
 
 type Reply = Record<string, unknown> | Error | Response
 let proposal: Reply
+let spotifyReply: Response
 let hold: Promise<void> | null // makes the engine answer late
 let tools: Record<string, (args: Record<string, unknown>) => unknown>
 let invoke: Mock<(cmd: string, args?: Record<string, unknown>) => Promise<unknown>>
@@ -26,11 +27,13 @@ async function setup() {
       if (proposal instanceof Response) return proposal
       return Response.json(proposal)
     }
+    if (path === "/api/spotify/play") return spotifyReply.clone()
     return Response.json({ ok: true })
   })
   invoke = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
     if (cmd === "load_connection") return { baseUrl: "http://engine.test", key: "dk" }
     if (cmd === "hide_bar" || cmd === "open_found") return undefined
+    if (cmd === "machine_name") return "LAPTOP-X"
     const tool = tools[`${cmd}:${args?.tool}`]
     if (!tool) throw new Error(`unexpected ${cmd}`)
     return tool(args?.args as Record<string, unknown>)
@@ -46,6 +49,40 @@ beforeEach(() => {
   proposal = { offline: "error", say: "x" }
   hold = null
   tools = {}
+  spotifyReply = Response.json({ played_on: "LAPTOP-X" })
+})
+
+const TRACK = "spotify:track:" + "A".repeat(22)
+const spotifyProposal = (args: Record<string, unknown>) =>
+  ({ id: 21, tool: "play", args: { query: "Skyfall", platform: "spotify", ...args }, tier: "harmless", say: "Playing." })
+
+test("a Spotify track found by the engine is started on this computer", async () => {
+  proposal = spotifyProposal({ uri: TRACK, name: "Skyfall by Adele" })
+  tools["run_tool:play"] = () => "Opened Spotify"
+  const { calls, user } = await setup()
+  await user.type(screen.getByRole("textbox"), "play Skyfall on Spotify{Enter}")
+  expect(await screen.findByText("Playing Skyfall by Adele on Spotify")).toBeInTheDocument()
+  const play = posts(calls, "/api/spotify/play")
+  expect(play).toHaveLength(1)
+  expect(await play[0].clone().json()).toEqual({ uri: TRACK, device: "LAPTOP-X" })
+})
+
+test("when the engine can't start it, the bar says why", async () => {
+  proposal = spotifyProposal({ uri: TRACK, name: "Skyfall by Adele" })
+  spotifyReply = Response.json({ detail: "Spotify didn't show up on this computer in time. Try again." }, { status: 404 })
+  tools["run_tool:play"] = () => "Opened Spotify"
+  const { user } = await setup()
+  await user.type(screen.getByRole("textbox"), "play Skyfall on Spotify{Enter}")
+  expect(await screen.findByText("Spotify didn't show up on this computer in time. Try again.")).toBeInTheDocument()
+})
+
+test("without a found track nothing is posted to Spotify", async () => {
+  proposal = spotifyProposal({})
+  tools["run_tool:play"] = () => "Opened Spotify"
+  const { calls, user } = await setup()
+  await user.type(screen.getByRole("textbox"), "play Skyfall on Spotify{Enter}")
+  expect(await screen.findByText("Opened Spotify")).toBeInTheDocument()
+  expect(posts(calls, "/api/spotify/play")).toHaveLength(0)
 })
 
 test("Enter pressed again while the request is pending sends nothing more", async () => {

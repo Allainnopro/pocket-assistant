@@ -4,7 +4,7 @@ fn main() {
     let commands = &[
         "load_connection", "check_address", "legacy_key", "save_connection", "forget_connection",
         "report_connection", "latest_backup_date", "save_backup", "get_hotkey", "set_hotkey", "hotkey_error",
-        "hide_bar", "run_tool", "refresh_apps", "open_found", "preview_tool",
+        "hide_bar", "run_tool", "refresh_apps", "open_found", "preview_tool", "machine_name",
     ];
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(commands)))
         .expect("tauri build");

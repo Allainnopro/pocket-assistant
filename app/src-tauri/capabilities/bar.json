@@ -9,6 +9,7 @@
     "allow-hide-bar",
     "allow-run-tool",
     "allow-preview-tool",
-    "allow-open-found"
+    "allow-open-found",
+    "allow-machine-name"
   ]
 }

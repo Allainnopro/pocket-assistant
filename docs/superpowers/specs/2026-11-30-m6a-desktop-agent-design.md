@@ -157,3 +157,17 @@ Ctrl+Alt+Space → bar window (Tauri, transparent, always on top, bottom-right)
 7. **`find_file` results:** Rust keeps the last search's result paths; a separate `open_found(index)` command opens only one of those. The model never supplies a path to open.
 8. **History privacy:** command text is the owner's own; it stays on the VM and in the dashboard. Part 2's Telegram rules (hide sensitive content) apply when it is shown there.
 9. **Matching running apps** (`close_app`, `arrange_windows`): by process executable, using the Start-menu shortcut's target to map a friendly name ("Spotify" → `Spotify.exe`), then by window title as a fallback. The confirm row shows exactly which window(s) will be affected.
+
+## 13. Rulings made during the build
+
+1. **Reply schema:** `args` in the structured-output schema is one flat object of nullable optional fields (query, url, name, folder, action, left, right, minimise_all). A bare dict closes to an empty object under the schema transform, and a union of nine models risks structured-output limits. `parse_command` still re-validates the args per tool.
+2. **`find_file` payload** is plain text lines `name<TAB>path`, not JSON: the simplest thing for the bar to parse.
+3. **`open_found` reveals, not opens,** executables, scripts, shortcuts and similar types (exe, bat, cmd, ps1, vbs, msi, lnk, url, hta, reg, jar and others) in Explorer. `find_file` is harmless tier, so opening such a file would run code without a confirm.
+4. **Folder paths** must be local disk paths: no UNC or device paths.
+5. **Uninstaller shortcuts are not apps:** they cannot be launched by `open_app`.
+6. **Change tools act only on the windows the confirm showed.** Identity is re-checked by window handle, process id and executable (not title, since a title such as a song name changes), and the preview expires after 60 seconds. A failed or stale preview is disarmed.
+7. **The bar is chosen in `main.tsx`** by the exact route `#/bar`, so a browser tab cannot slip past the login gate.
+8. **The "the repo" known folder from §4 was dropped:** it is not defined anywhere. Adding it later is one map entry.
+9. **A successful run's line stays about 1.5 s** before the bar hides.
+10. **Esc or blur cancels an in-flight command.**
+11. **Long searches and previews run asynchronously,** so `find_file` cannot freeze the UI, and the search deadline is checked inside the directory loop.

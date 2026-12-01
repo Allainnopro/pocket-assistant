@@ -226,6 +226,46 @@ fn set_hotkey(app: AppHandle, combo: String) -> Result<(), String> {
     settings::save_hotkey(&file, &combo)
 }
 
+fn remote_file() -> Result<PathBuf, String> {
+    settings::app_data(settings::remote_file_name(cfg!(debug_assertions))).ok_or_else(|| "APPDATA is not set".to_string())
+}
+
+/// Keeps Windows from sleeping while remote mode is on (the screen may still turn off). The state belongs to the
+/// calling thread, so this only runs on the main thread: sync commands, tray events and setup all run there.
+fn keep_awake(on: bool) {
+    use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
+    // SAFETY: a plain flags call with no pointers.
+    unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
+}
+
+/// The tray's "Remote mode" tick, kept so a change from Settings shows there too.
+struct RemoteItem(CheckMenuItem<tauri::Wry>);
+
+#[tauri::command]
+fn get_remote() -> bool {
+    remote_file().is_ok_and(|file| settings::load_remote(&file))
+}
+
+/// Remote mode, switched on this machine only: saves it, keeps Windows awake while on, ticks the tray, and tells
+/// both windows (the bar reports it to the engine). Sync on purpose: keep_awake must run on the main thread.
+#[tauri::command]
+fn set_remote(app: AppHandle, on: bool) -> Result<(), String> {
+    settings::save_remote(&remote_file()?, on)?;
+    keep_awake(on);
+    if let Some(item) = app.try_state::<RemoteItem>() {
+        let _ = item.0.set_checked(on);
+    }
+    let _ = app.emit_to(BAR, "remote-changed", on);
+    let _ = app.emit_to("dashboard", "remote-changed", on);
+    Ok(())
+}
+
+/// Shows the bar for a command that came from Telegram, so every remote action is seen on this machine.
+#[tauri::command]
+fn reveal_bar(app: AppHandle) {
+    show_bar(&app);
+}
+
 /// This computer's name, which the Spotify app also uses as its device name.
 #[tauri::command]
 fn machine_name() -> String {
@@ -260,10 +300,12 @@ fn autostart_at_launch(app: &AppHandle, first_run: bool) -> bool {
 fn build_tray(app: &AppHandle, starts_with_windows: bool) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open dashboard", true, None::<&str>)?;
     let autostart = CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, starts_with_windows, None::<&str>)?;
+    let remote = CheckMenuItem::with_id(app, "remote", "Remote mode (Telegram)", true, get_remote(), None::<&str>)?;
+    app.manage(RemoteItem(remote.clone()));
     let forget_item = MenuItem::with_id(app, "forget", "Forget this engine", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let line = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &autostart, &forget_item, &line, &quit_item])?;
+    let menu = Menu::with_items(app, &[&open, &autostart, &remote, &forget_item, &line, &quit_item])?;
     let mut tray = TrayIconBuilder::with_id(TRAY)
         .tooltip("Pocket Assistant · Not connected")
         .menu(&menu)
@@ -278,6 +320,9 @@ fn build_tray(app: &AppHandle, starts_with_windows: bool) -> tauri::Result<()> {
     })
     .on_menu_event(move |app, event| match event.id.as_ref() {
         "open" => show_dashboard(app),
+        "remote" => {
+            let _ = set_remote(app.clone(), !get_remote());
+        }
         "autostart" => {
             let manager = app.autolaunch();
             let _ = if manager.is_enabled().unwrap_or(false) { manager.disable() } else { manager.enable() };
@@ -321,6 +366,9 @@ pub fn run() {
             hotkey_error,
             hide_bar,
             machine_name,
+            get_remote,
+            set_remote,
+            reveal_bar,
             tools::run_tool,
             tools::refresh_apps,
             tools::open_found,
@@ -361,6 +409,7 @@ pub fn run() {
             }
             let starts_with_windows = autostart_at_launch(app.handle(), first_run);
             build_tray(app.handle(), starts_with_windows)?;
+            keep_awake(get_remote()); // remote mode left on before a restart stays on, awake included
             let registered = register_hotkey(app.handle(), &get_hotkey());
             note_hotkey(app.handle(), &registered);
             if !std::env::args().any(|arg| arg == AUTOSTART_ARG) {
@@ -392,11 +441,12 @@ mod tests {
     fn each_window_may_call_only_its_own_commands() {
         // the bar runs laptop tools and reads the connection; it can't change settings or keys
         assert_eq!(granted(include_str!("../capabilities/bar.json")),
-            set(&["load_connection", "hide_bar", "run_tool", "preview_tool", "open_found", "machine_name"]));
+            set(&["load_connection", "hide_bar", "run_tool", "preview_tool", "open_found", "machine_name",
+                  "get_remote", "set_remote", "reveal_bar"]));
         // the dashboard manages the connection, backups and the hotkey; it can't run laptop tools
         assert_eq!(granted(include_str!("../capabilities/default.json")),
             set(&["load_connection", "check_address", "legacy_key", "save_connection", "forget_connection",
                   "report_connection", "latest_backup_date", "save_backup", "get_hotkey", "set_hotkey",
-                  "hotkey_error", "refresh_apps"]));
+                  "hotkey_error", "refresh_apps", "get_remote", "set_remote"]));
     }
 }

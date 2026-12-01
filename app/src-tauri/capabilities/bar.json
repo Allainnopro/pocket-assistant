@@ -10,6 +10,9 @@
     "allow-run-tool",
     "allow-preview-tool",
     "allow-open-found",
-    "allow-machine-name"
+    "allow-machine-name",
+    "allow-get-remote",
+    "allow-set-remote",
+    "allow-reveal-bar"
   ]
 }

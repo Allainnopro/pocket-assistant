@@ -18,6 +18,8 @@
     "allow-get-hotkey",
     "allow-set-hotkey",
     "allow-hotkey-error",
-    "allow-refresh-apps"
+    "allow-refresh-apps",
+    "allow-get-remote",
+    "allow-set-remote"
   ]
 }

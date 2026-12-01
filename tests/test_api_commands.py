@@ -82,7 +82,7 @@ def test_the_model_sees_only_the_text(api):
     assert fake.requests[0].messages == [{"role": "user", "content": "open notepad"}]
 
 
-YT = message(tool="play_youtube", args={"query": "Để Ai Cần"}, say="Playing it.")
+YT = message(tool="play", args={"query": "Để Ai Cần"}, say="Playing it.")
 
 
 def youtube(monkeypatch, result, key="AIza" + "x" * 35):
@@ -103,7 +103,7 @@ def test_youtube_found_adds_watch_url(api, monkeypatch):
     youtube(monkeypatch, Video("abcdefghijk", "t"))
     use_llm(api, YT)
     body = post(api).json()
-    assert body["args"] == {"query": "Để Ai Cần", "url": watch_url("abcdefghijk")}
+    assert body["args"] == {"query": "Để Ai Cần", "platform": "youtube", "url": watch_url("abcdefghijk")}
     assert json.loads(api.store.recent_commands(1)[0]["args"])["url"] == watch_url("abcdefghijk")
 
 
@@ -118,6 +118,14 @@ def test_youtube_problem_falls_back_to_search_url(api, monkeypatch, result, key,
     body = post(api).json()
     assert body["args"]["url"] == search_url("Để Ai Cần")
     assert reason in body["say"]
+
+
+def test_spotify_and_search_skip_the_youtube_lookup(api, monkeypatch):
+    youtube(monkeypatch, AssertionError("no lookup expected"))
+    use_llm(api, message(tool="play", args={"query": "Skyfall", "platform": "spotify"}, say="ok"),
+            message(tool="search", args={"query": "x", "platform": "youtube"}, say="ok"))
+    assert post(api).json()["args"] == {"query": "Skyfall", "platform": "spotify"}
+    assert post(api).json()["args"] == {"query": "x", "platform": "youtube"}
 
 
 def test_outcome_updates_status(api):

@@ -6,9 +6,9 @@ from assistant import costs
 from assistant.commands import SYSTEM_PROMPT, TOOLS, command_request, parse_command
 
 VALID = {
-    "play_youtube": {"query": "Để Ai Cần"},
+    "play": {"query": "Để Ai Cần", "platform": "youtube"},
     "open_website": {"url": "https://example.com"},
-    "web_search": {"query": "tauri"},
+    "search": {"query": "tauri", "platform": "google"},
     "open_app": {"name": "notepad"},
     "open_folder": {"folder": "Downloads"},
     "find_file": {"query": "cv"},
@@ -41,7 +41,11 @@ def test_tier_comes_from_table_not_reply():
     reply("open_app", {"name": "x", "extra": 1}),
     reply("open_website", {"url": "javascript:alert(1)"}),
     reply("open_website", {"url": "file:///c:/x"}),
-    reply("web_search", {"query": "a" * 201}),
+    reply("search", {"query": "a" * 201}),
+    reply("play", {"query": "x", "platform": "maps"}),
+    reply("play", {"query": "x", "platform": "tiktok"}),
+    reply("search", {"query": "x", "platform": "translate", "to": "xx-yy"}),
+    reply("search", {"query": "x", "platform": "translate", "to": "english"}),
     reply("open_app", {"name": "a" * 101}),
     reply("arrange_windows", {"left": "a" * 101, "right": "b"}),
     reply("arrange_windows", {}),
@@ -93,10 +97,39 @@ def test_schema_args_lists_every_field():
     schema = _schema()
     args = schema["properties"]["args"]
     props = (schema["$defs"][args["$ref"].split("/")[-1]] if "$ref" in args else args)["properties"]
-    assert set(props) == {"query", "url", "name", "folder", "action", "left", "right", "minimise_all"}
+    assert set(props) == {"query", "url", "name", "folder", "action", "left", "right", "minimise_all", "platform", "to"}
 
 
 def test_nulls_for_unused_fields_parse():
-    nulls = dict.fromkeys(["query", "url", "name", "folder", "action", "left", "right", "minimise_all"])
-    p = parse_command(reply("play_youtube", {**nulls, "query": "lofi"}))
-    assert (p.tool, p.args, p.tier) == ("play_youtube", {"query": "lofi"}, "harmless")
+    nulls = dict.fromkeys(["query", "url", "name", "folder", "action", "left", "right", "minimise_all",
+                           "platform", "to"])
+    p = parse_command(reply("play", {**nulls, "query": "lofi"}))
+    assert (p.tool, p.args, p.tier) == ("play", {"query": "lofi", "platform": "youtube"}, "harmless")
+
+
+def test_default_platform_is_always_filled_in():
+    assert parse_command(reply("play", {"query": "Skyfall"})).args == {"query": "Skyfall", "platform": "youtube"}
+    assert parse_command(reply("search", {"query": "x"})).args == {"query": "x", "platform": "google"}
+
+
+def test_platform_names_ignore_capitals():
+    assert parse_command(reply("play", {"query": "x", "platform": "Spotify"})).args["platform"] == "spotify"
+    assert parse_command(reply("search", {"query": "x", "platform": "GitHub"})).args["platform"] == "github"
+
+
+def test_translate_gets_a_language_and_others_drop_it():
+    args = parse_command(reply("search", {"query": "hello", "platform": "translate"})).args
+    assert args == {"query": "hello", "platform": "translate", "to": "en"}
+    assert parse_command(reply("search", {"query": "x", "platform": "translate", "to": "pt-BR"})).args["to"] == "pt-BR"
+    assert "to" not in parse_command(reply("search", {"query": "x", "platform": "maps", "to": "vi"})).args
+
+
+def test_unknown_platform_error_names_the_known_ones():
+    with pytest.raises(ValueError, match="youtube, spotify"):
+        parse_command(reply("play", {"query": "x", "platform": "tiktok"}))
+
+
+def test_prompt_lists_platforms_and_defaults():
+    for name in ("spotify", "maps", "translate", "shopee", "wikipedia", "github"):
+        assert name in SYSTEM_PROMPT
+    assert "play_youtube" not in SYSTEM_PROMPT and "web_search" not in SYSTEM_PROMPT

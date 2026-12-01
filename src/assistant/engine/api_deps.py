@@ -30,6 +30,7 @@ from fastapi import Depends, HTTPException, Request, status
 from ..config import Config
 from ..costs import TIMEZONE
 from ..links import ADDRESS
+from ..llm import LLM
 from ..pipeline import utc_now
 from ..store import Store
 from .devices import device_for_key
@@ -45,6 +46,7 @@ class ApiContext:
     launch_password: str
     stop: threading.Event
     dev: bool = False
+    llm: LLM | None = None  # None in dev mode: commands answer offline
     clock: Callable[[], datetime] = utc_now
 
 

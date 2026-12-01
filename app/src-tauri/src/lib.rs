@@ -1,19 +1,34 @@
 //! Pocket Assistant's desktop app: a tray icon and the dashboard window, a viewer of the engine on the cloud VM.
 
 pub mod settings;
+pub mod tools;
 
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_window_state::StateFlags;
 
 const TRAY: &str = "tray";
 /// Windows' autostart entry passes this: start in the tray with the dashboard hidden.
 const AUTOSTART_ARG: &str = "--autostart";
 const KEY_SERVICE: &str = "pocket-assistant-app";
+const BAR: &str = "bar";
+const BAR_MARGIN: i32 = 12;
+/// Showing the bar can fire a spurious blur; a blur this soon after showing is ignored.
+const BAR_BLUR_GRACE: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// When the bar was last shown.
+#[derive(Default)]
+struct BarShownAt(Mutex<Option<std::time::Instant>>);
+
+/// Why the hotkey isn't registered (taken by another app, say); None when it is. Settings shows it.
+#[derive(Default)]
+struct HotkeyError(Mutex<Option<String>>);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -136,6 +151,88 @@ fn save_backup(request: tauri::ipc::Request<'_>) -> Result<(), String> {
     settings::prune_backups(&dir, KEEP_BACKUPS).map_err(|e| format!("Can't tidy {}: {e}", dir.display()))
 }
 
+fn hotkey_file() -> Result<PathBuf, String> {
+    settings::app_data(settings::hotkey_file_name(cfg!(debug_assertions))).ok_or_else(|| "APPDATA is not set".to_string())
+}
+
+/// The bar goes bottom-right of the work area of the monitor the mouse is on, then shows and takes focus.
+fn show_bar(app: &AppHandle) {
+    let Some(bar) = app.get_webview_window(BAR) else { return };
+    let monitor = app
+        .cursor_position()
+        .ok()
+        .and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten());
+    if let (Some(monitor), Ok(size)) = (monitor, bar.outer_size()) {
+        let area = monitor.work_area();
+        let (x, y) = settings::bar_position(
+            (area.position.x, area.position.y),
+            (area.size.width, area.size.height),
+            (size.width, size.height),
+            BAR_MARGIN,
+        );
+        let _ = bar.set_position(PhysicalPosition::new(x, y));
+    }
+    *app.state::<BarShownAt>().0.lock().expect("bar shown lock") = Some(std::time::Instant::now());
+    let _ = bar.show();
+    let _ = bar.set_focus();
+}
+
+fn register_hotkey(app: &AppHandle, combo: &str) -> Result<(), String> {
+    let shortcut = settings::parse_hotkey(combo)?;
+    app.global_shortcut()
+        .on_shortcut(shortcut, |app, _, event| {
+            // Released fires too: only the press opens the bar
+            if event.state == ShortcutState::Pressed {
+                show_bar(app);
+            }
+        })
+        .map_err(|e| format!("Can't use {combo} ({e}). Another app may have it; pick a different combo"))
+}
+
+fn note_hotkey(app: &AppHandle, result: &Result<(), String>) {
+    *app.state::<HotkeyError>().0.lock().expect("hotkey error lock") = result.as_ref().err().cloned();
+}
+
+#[tauri::command]
+fn get_hotkey() -> String {
+    hotkey_file().map(|file| settings::load_hotkey(&file)).unwrap_or_else(|_| settings::DEFAULT_HOTKEY.to_string())
+}
+
+/// The reason the saved hotkey isn't active, if it isn't.
+#[tauri::command]
+fn hotkey_error(app: AppHandle) -> Option<String> {
+    app.state::<HotkeyError>().0.lock().expect("hotkey error lock").clone()
+}
+
+/// Switches to `combo` and saves it. If the new one can't be registered the old one stays active and saved.
+#[tauri::command]
+fn set_hotkey(app: AppHandle, combo: String) -> Result<(), String> {
+    let combo = combo.trim().to_string();
+    settings::parse_hotkey(&combo)?;
+    let file = hotkey_file()?;
+    let old = settings::load_hotkey(&file);
+    if let Ok(old_shortcut) = settings::parse_hotkey(&old) {
+        let _ = app.global_shortcut().unregister(old_shortcut);
+    }
+    let result = register_hotkey(&app, &combo);
+    if let Err(e) = &result {
+        // best effort: bring the old one back so the owner isn't left without a hotkey
+        let restored = register_hotkey(&app, &old);
+        note_hotkey(&app, &restored);
+        return Err(e.clone());
+    }
+    note_hotkey(&app, &result);
+    settings::save_hotkey(&file, &combo)
+}
+
+#[tauri::command]
+fn hide_bar(app: AppHandle) {
+    if let Some(bar) = app.get_webview_window(BAR) {
+        let _ = bar.hide();
+    }
+}
+
 fn show_dashboard(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("dashboard") {
         let _ = window.unminimize();
@@ -199,6 +296,9 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_dashboard(app)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART_ARG])))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(HotkeyError::default())
+        .manage(BarShownAt::default())
         // the size and place are remembered; whether it was shown is not (an autostart stays in the tray)
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::all().difference(StateFlags::VISIBLE)).build())
         .invoke_handler(tauri::generate_handler![
@@ -209,15 +309,37 @@ pub fn run() {
             forget_connection,
             report_connection,
             latest_backup_date,
-            save_backup
+            save_backup,
+            get_hotkey,
+            set_hotkey,
+            hotkey_error,
+            hide_bar,
+            tools::run_tool,
+            tools::refresh_apps,
+            tools::open_found,
+            tools::preview_tool
         ])
         .on_window_event(|window, event| {
             // closing the dashboard only hides it: it opens again instantly from the tray
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "dashboard" {
+            match event {
+                tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "dashboard" => {
                     api.prevent_close();
                     let _ = window.hide();
                 }
+                // the bar goes away when the owner clicks elsewhere
+                tauri::WindowEvent::Focused(false) if window.label() == BAR => {
+                    let just_shown = window
+                        .app_handle()
+                        .state::<BarShownAt>()
+                        .0
+                        .lock()
+                        .expect("bar shown lock")
+                        .is_some_and(|at| at.elapsed() < BAR_BLUR_GRACE);
+                    if !just_shown {
+                        let _ = window.hide();
+                    }
+                }
+                _ => {}
             }
         })
         .setup(|app| {
@@ -232,6 +354,8 @@ pub fn run() {
             }
             let starts_with_windows = autostart_at_launch(app.handle(), first_run);
             build_tray(app.handle(), starts_with_windows)?;
+            let registered = register_hotkey(app.handle(), &get_hotkey());
+            note_hotkey(app.handle(), &registered);
             if !std::env::args().any(|arg| arg == AUTOSTART_ARG) {
                 show_dashboard(app.handle());
             }

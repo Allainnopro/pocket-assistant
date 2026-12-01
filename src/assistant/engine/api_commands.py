@@ -1,0 +1,112 @@
+"""Typed commands for the desktop agent: text in, one validated tool proposal out.
+
+The model sees only the owner's text and the tool table (commands.py). The laptop runs the
+tool and reports back with /outcome. A command that ends offline (cap, API trouble) stores
+nothing: the bar falls back to its own patterns.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import BaseModel, Field
+
+from ..commands import MAX_TEXT_CHARS, command_request, parse_command
+from ..errors import CapReached, SecretError
+from ..llm import LlmError, call_logged
+from ..vault import load
+from ..youtube import YouTubeError, find_video, search_url, watch_url
+from .api_deps import Authorized, Ctx, Db
+
+router = APIRouter()
+
+
+class CommandIn(BaseModel):
+    text: Annotated[str, Field(min_length=1, max_length=MAX_TEXT_CHARS)]
+
+
+class Proposed(BaseModel):
+    id: int
+    tool: str | None
+    args: dict | None = None
+    tier: Literal["harmless", "change"] | None = None
+    say: str
+
+
+class Offline(BaseModel):
+    offline: Literal["capped", "error"]
+    say: str
+
+
+class Outcome(BaseModel):
+    status: Literal["ok", "refused", "failed", "cancelled"]
+    detail: Annotated[str, Field(max_length=500)] = ""
+
+
+class CommandRow(BaseModel):
+    id: int
+    created_at: str
+    device_id: int | None
+    text: str
+    tool: str | None
+    args: dict | None
+    tier: str | None
+    status: str
+    detail: str | None
+
+
+def _with_video_url(args: dict, say: str) -> tuple[dict, str]:
+    """play_youtube gets a direct watch link, or the search page and the reason why."""
+    query = args["query"]
+    try:
+        video = find_video(query, load("youtube"))
+        problem = None if video else "no match found"
+    except SecretError:
+        video, problem = None, "no YouTube key saved"
+    except YouTubeError as err:
+        video, problem = None, f"YouTube lookup failed ({err.reason})"
+    if video:
+        return {**args, "url": watch_url(video.video_id)}, say
+    return {**args, "url": search_url(query)}, f"{problem}; opening the YouTube search page instead."
+
+
+@router.post("/api/commands")
+def propose(body: CommandIn, who: Authorized, ctx: Ctx, db: Db) -> Proposed | Offline:
+    if ctx.llm is None:
+        return Offline(offline="error", say="AI is not available.")
+    request = command_request(body.text, ctx.cfg.llm.extract_model)
+    try:
+        result = call_logged(db, ctx.llm, request, parse_command, caps=ctx.cfg.llm.caps, now_utc=ctx.clock())
+    except CapReached:
+        return Offline(offline="capped", say="AI paused (spending cap).")
+    except LlmError:
+        return Offline(offline="error", say="The AI did not answer.")
+    if result.outcome != "ok":
+        return Offline(offline="error", say="The AI gave an unusable answer.")
+    proposal = result.value
+    args, say = proposal.args, proposal.say
+    if proposal.tool == "play_youtube":
+        args, say = _with_video_url(args, say)
+    cid = db.add_command(device_id=who.device_id, text=body.text, tool=proposal.tool, args=args,
+                         tier=proposal.tier, status="proposed" if proposal.tool else "none")
+    if proposal.tool is None:
+        return Proposed(id=cid, tool=None, say=say)
+    return Proposed(id=cid, tool=proposal.tool, args=args, tier=proposal.tier, say=say)
+
+
+@router.post("/api/commands/{command_id}/outcome")
+def record_outcome(command_id: int, body: Outcome, _: Authorized, db: Db) -> dict[str, bool]:
+    if not db.set_command_outcome(command_id, body.status, body.detail):
+        known = db.conn.execute("SELECT 1 FROM commands WHERE id = ?", (command_id,)).fetchone()
+        if known is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such command.")
+        raise HTTPException(status.HTTP_409_CONFLICT, "That command already has an outcome.")
+    return {"ok": True}
+
+
+@router.get("/api/commands")
+def history(_: Authorized, db: Db, limit: Annotated[int, Query(ge=1, le=200)] = 50) -> list[CommandRow]:
+    return [CommandRow(**{**dict(r), "args": json.loads(r["args"]) if r["args"] else None})
+            for r in db.recent_commands(limit)]

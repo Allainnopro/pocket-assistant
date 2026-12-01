@@ -232,6 +232,20 @@ copy of the database *before* you update. In this order:
 
 An old app shows a refused save on the Profile tab until it is updated.
 
+### Updating to the desktop agent
+
+The desktop agent adds the command bar on the PC and laptop. The engine side is one new table and one optional key.
+
+1. Update as usual: `sudo bash /opt/pocket-assistant/deploy/update.sh`. On restart the engine applies
+   migration v11 by itself: a new `commands` table (the bar's history). Existing data is not changed.
+2. Optional: set a YouTube key so "play ..." commands open the first matching video. Without a key, YouTube
+   commands open the YouTube search page instead and say why.
+   `sudo -u pocket /opt/pocket-assistant/.venv/bin/assistant --config /var/lib/pocket-assistant/config.toml set-key youtube`
+   To create the key (verify at set-up; Google's console changes): Google Cloud Console, then APIs & Services,
+   enable "YouTube Data API v3", then Credentials, create an API key, and restrict it to that API.
+3. Rebuild and copy both viewer apps (PC and laptop). The bar's hotkey defaults to Ctrl+Alt+Space; change it
+   per computer in Settings.
+
 ## Backups and restoring one
 
 The engine saves a copy every night at 03:00 (Ho Chi Minh City time) to

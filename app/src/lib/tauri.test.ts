@@ -2,11 +2,16 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query"
 import { waitFor } from "@testing-library/react"
 import { afterEach, expect, test, vi } from "vitest"
 import { inTheApp } from "../test/tauri"
-import { focusFollowsTheWindow, installExternalLinks, isTauri, listen } from "./tauri"
+import { focusFollowsTheWindow, installExternalLinks, isBarHash, isTauri, listen } from "./tauri"
 
 afterEach(() => {
   delete (window as { __TAURI__?: unknown }).__TAURI__
   document.body.innerHTML = ""
+})
+
+test("only the exact #/bar hash selects the bar window", () => {
+  expect(["#/bar", "#/bar?x=1"].every(isBarHash)).toBe(true)
+  expect(["", "#/", "#/settings", "#/barx", "#/bar/x", "#/settings#/bar"].some(isBarHash)).toBe(false)
 })
 
 test("outside the desktop app there is no Tauri", () => {

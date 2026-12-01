@@ -65,7 +65,10 @@ Collectors (scheduled) -> Brain pipeline -> Memory (SQLite) -> Faces (chibi, Tel
 ## Layout
 ```
 src/assistant/  models.py config.py gmail_imap.py gmail_message.py parser.py store.py cli.py
+                commands.py (bar command to tool call) youtube.py (video search) engine/api_commands.py (command endpoints)
 app/            the dashboard (React + Vite); app/src-tauri/ the desktop app (Tauri 2: tray, connects to the engine)
+                app/src-tauri/src/tools.rs (the laptop tools and their confirms), settings.rs (per-machine hotkey)
+app/src/        views/Bar.tsx (the hotkey command bar), lib/patterns.ts (offline command patterns)
 app/src/data/   bundled level, interest and place lists
 scripts/build_places.py   rebuilds places.json from GeoNames (raw downloads in git-ignored scripts/.geonames/)
 character/tsundere.md   character card (system prompt for chat + digest)
@@ -95,7 +98,7 @@ assistant auth | sync --days 7 | list [--source X] | stats
 - [x] **M3: Dashboard.** React dashboard: Today, Opportunities, Emails, Reports, Settings.
 - [x] **M4: Desktop app.** Tauri 2 tray app around the dashboard.
 - [ ] **M5: Cloud engine** (code done; live move done 2026-11-28, issue #6; a few live checks still to record). The profile form (PR #9) follows it. The engine on a free Google Cloud VM; the PC and laptop are viewers (Connect screen, offline banner, profile editor in Settings); nightly backups downloaded by the keeper PC. Spec: `docs/superpowers/specs/2026-11-26-m5-cloud-engine-design.md`.
-- [ ] **M6: Telegram + desktop agent.** Two-way Telegram; a desktop agent with a hotkey bar and laptop control.
+- [ ] **M6: Telegram + desktop agent.** Part 1, the desktop agent (hotkey command bar, direct Windows tools, YouTube), is done on branch `m6a-desktop-agent`, pending merge. Spec: `docs/superpowers/specs/2026-11-30-m6a-desktop-agent-design.md`. Part 2: two-way Telegram.
 - [ ] **M7: Claude Code.** Driving Claude Code, relaying its permission requests, remote mode.
 - [ ] **M8: Mail writes + briefings.** Narrow Gmail writes (own labels, archive, drafts), calendar through Apps Script, AI briefings and drafts.
 - [ ] **M9: Mascot.** Live2D mascot (spike first; pixi-live2d-display needs PIXI v6) and chat.

@@ -49,6 +49,12 @@ export function dayGroup(iso: string, now: Date): string {
   return dayLabel.format(new Date(iso)).replace(",", "")
 }
 
+/** "Tue 1 Dec · 00:30", in HCMC, from the engine's UTC `YYYY-MM-DD HH:MM:SS` (SQLite `datetime('now')`). */
+export function utcStamp(sql: string): string {
+  const moment = new Date(`${sql.replace(" ", "T")}Z`)
+  return `${dayLabel.format(moment).replace(",", "")} · ${hhmm.format(moment)}`
+}
+
 /** "21:42", in HCMC. */
 export function clock(iso: string): string {
   return hhmm.format(new Date(iso))

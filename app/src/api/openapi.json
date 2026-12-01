@@ -802,6 +802,149 @@
           }
         }
       }
+    },
+    "/api/commands": {
+      "post": {
+        "summary": "Propose",
+        "operationId": "propose_api_commands_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Proposed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Offline"
+                    }
+                  ],
+                  "title": "Response Propose Api Commands Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "History",
+        "operationId": "history_api_commands_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CommandRow"
+                  },
+                  "title": "Response History Api Commands Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/commands/{command_id}/outcome": {
+      "post": {
+        "summary": "Record Outcome",
+        "operationId": "record_outcome_api_commands__command_id__outcome_post",
+        "parameters": [
+          {
+            "name": "command_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Command Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Outcome"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Record Outcome Api Commands  Command Id  Outcome Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -837,6 +980,110 @@
         ],
         "title": "Caps"
       },
+      "CommandIn": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "CommandIn"
+      },
+      "CommandRow": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "device_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool"
+          },
+          "args": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Args"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "device_id",
+          "text",
+          "tool",
+          "args",
+          "tier",
+          "status",
+          "detail"
+        ],
+        "title": "CommandRow"
+      },
       "Connections": {
         "properties": {
           "gmail": {
@@ -844,6 +1091,9 @@
           },
           "anthropic": {
             "$ref": "#/components/schemas/AnthropicConnection"
+          },
+          "youtube": {
+            "$ref": "#/components/schemas/YouTubeConnection"
           },
           "telegram": {
             "$ref": "#/components/schemas/TelegramConnection"
@@ -853,6 +1103,7 @@
         "required": [
           "gmail",
           "anthropic",
+          "youtube",
           "telegram"
         ],
         "title": "Connections"
@@ -1387,6 +1638,28 @@
         ],
         "title": "NeedsAction"
       },
+      "Offline": {
+        "properties": {
+          "offline": {
+            "type": "string",
+            "enum": [
+              "capped",
+              "error"
+            ],
+            "title": "Offline"
+          },
+          "say": {
+            "type": "string",
+            "title": "Say"
+          }
+        },
+        "type": "object",
+        "required": [
+          "offline",
+          "say"
+        ],
+        "title": "Offline"
+      },
       "OpportunityDetail": {
         "properties": {
           "id": {
@@ -1762,6 +2035,31 @@
         ],
         "title": "OpportunityRow"
       },
+      "Outcome": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "refused",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Detail",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "Outcome"
+      },
       "PairRequest": {
         "properties": {
           "code": {
@@ -2073,6 +2371,63 @@
           "text"
         ],
         "title": "ProfileText"
+      },
+      "Proposed": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool"
+          },
+          "args": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Args"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "harmless",
+                  "change"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
+          "say": {
+            "type": "string",
+            "title": "Say"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "tool",
+          "say"
+        ],
+        "title": "Proposed"
       },
       "Rescored": {
         "properties": {
@@ -2502,6 +2857,19 @@
           "by_source"
         ],
         "title": "Week"
+      },
+      "YouTubeConnection": {
+        "properties": {
+          "key_saved": {
+            "type": "boolean",
+            "title": "Key Saved"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key_saved"
+        ],
+        "title": "YouTubeConnection"
       }
     }
   }

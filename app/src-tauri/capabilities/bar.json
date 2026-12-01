@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "bar",
+  "description": "The command bar: core features only. App commands are not gated per window (no AppManifest)",
+  "windows": ["bar"],
+  "permissions": ["core:default"]
+}

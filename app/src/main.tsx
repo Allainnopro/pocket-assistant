@@ -6,8 +6,9 @@ import { AuthProvider } from "./api/auth"
 import { App } from "./App"
 import { TooltipProvider } from "./components/ui/tooltip"
 import "./index.css"
-import { focusFollowsTheWindow, installExternalLinks, isTauri } from "./lib/tauri"
+import { focusFollowsTheWindow, installExternalLinks, isBarHash, isTauri } from "./lib/tauri"
 import { router } from "./router"
+import { Bar } from "./views/Bar"
 
 if (isTauri()) {
   installExternalLinks() // links for a new tab open in the default browser
@@ -21,9 +22,14 @@ createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <AuthProvider>
-          <App>
-            <RouterProvider router={router} />
-          </App>
+          {/* the bar signs itself in and must work with the engine down, so it skips the dashboard's gates */}
+          {isBarHash(window.location.hash) ? (
+            <Bar />
+          ) : (
+            <App>
+              <RouterProvider router={router} />
+            </App>
+          )}
         </AuthProvider>
       </TooltipProvider>
     </QueryClientProvider>

@@ -1,0 +1,102 @@
+import json
+
+import pytest
+
+from assistant import costs
+from assistant.commands import SYSTEM_PROMPT, TOOLS, command_request, parse_command
+
+VALID = {
+    "play_youtube": {"query": "Để Ai Cần"},
+    "open_website": {"url": "https://example.com"},
+    "web_search": {"query": "tauri"},
+    "open_app": {"name": "notepad"},
+    "open_folder": {"folder": "Downloads"},
+    "find_file": {"query": "cv"},
+    "media": {"action": "mute"},
+    "arrange_windows": {"left": "code", "right": "chrome"},
+    "close_app": {"name": "notepad"},
+}
+
+
+def reply(tool, args=None, **extra):
+    return json.dumps({"tool": tool, "args": args or {}, "say": "ok", **extra})
+
+
+def test_table_has_nine_tools():
+    assert set(TOOLS) == set(VALID)
+
+
+@pytest.mark.parametrize("tool", VALID)
+def test_valid_args_round_trip_with_table_tier(tool):
+    p = parse_command(reply(tool, VALID[tool]))
+    assert (p.tool, p.args, p.tier) == (tool, VALID[tool], TOOLS[tool].tier)
+
+
+def test_tier_comes_from_table_not_reply():
+    assert parse_command(reply("close_app", {"name": "x"}, tier="harmless")).tier == "change"
+
+
+@pytest.mark.parametrize("bad", [
+    reply("format_disk", {}),
+    reply("open_app", {"name": "x", "extra": 1}),
+    reply("open_website", {"url": "javascript:alert(1)"}),
+    reply("open_website", {"url": "file:///c:/x"}),
+    reply("web_search", {"query": "a" * 201}),
+    reply("open_app", {"name": "a" * 101}),
+    reply("arrange_windows", {"left": "a" * 101, "right": "b"}),
+    reply("arrange_windows", {}),
+    reply("arrange_windows", {"left": "a"}),
+    reply("arrange_windows", {"left": "a", "right": "b", "minimise_all": True}),
+    reply("media", {"action": "explode"}),
+    "not json",
+])
+def test_invalid_replies_raise(bad):
+    with pytest.raises(ValueError):
+        parse_command(bad)
+
+
+def test_bare_domain_gets_https():
+    assert parse_command(reply("open_website", {"url": "example.com"})).args == {"url": "https://example.com"}
+    assert parse_command(reply("open_website", {"url": "example.com:8080/x"})).args["url"] == "https://example.com:8080/x"
+
+
+def test_minimise_all_and_null_tool():
+    assert parse_command(reply("arrange_windows", {"minimise_all": True})).args == {"minimise_all": True}
+    p = parse_command(json.dumps({"tool": None, "args": {}, "say": "no tool fits"}))
+    assert (p.tool, p.tier, p.say) == (None, None, "no tool fits")
+
+
+def test_say_is_shortened():
+    p = parse_command(json.dumps({"tool": None, "args": {}, "say": "x" * 300}))
+    assert len(p.say) == 160
+
+
+def test_request_shape():
+    r = command_request("open notepad", "claude-haiku-5-5")
+    assert (r.purpose, r.max_tokens, r.timeout_s) == ("command", 300, 10)
+    assert r.system == SYSTEM_PROMPT == command_request("other", "claude-haiku-5-5").system
+    assert r.messages == [{"role": "user", "content": "open notepad"}]
+    assert r.output_schema
+
+
+def test_text_over_500_raises():
+    with pytest.raises(ValueError):
+        command_request("a" * 501, "claude-haiku-5-5")
+
+
+def test_command_not_essential():
+    assert costs.is_essential("command") is False
+
+
+def test_schema_args_lists_every_field():
+    from assistant.commands import _schema
+    schema = _schema()
+    args = schema["properties"]["args"]
+    props = (schema["$defs"][args["$ref"].split("/")[-1]] if "$ref" in args else args)["properties"]
+    assert set(props) == {"query", "url", "name", "folder", "action", "left", "right", "minimise_all"}
+
+
+def test_nulls_for_unused_fields_parse():
+    nulls = dict.fromkeys(["query", "url", "name", "folder", "action", "left", "right", "minimise_all"])
+    p = parse_command(reply("play_youtube", {**nulls, "query": "lofi"}))
+    assert (p.tool, p.args, p.tier) == ("play_youtube", {"query": "lofi"}, "harmless")

@@ -303,6 +303,25 @@ def _v10_universal_places(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX idx_opp_rank ON opportunities(status, score)")
 
 
+def _v11_commands(conn: sqlite3.Connection) -> None:
+    """Typed commands to the desktop agent: the owner's own text, the tool the model proposed and how
+    it ended. Kept 90 days (Store.purge_old_commands). Frozen text: the status list is written out."""
+    conn.execute(
+        """CREATE TABLE commands (
+               id INTEGER PRIMARY KEY,
+               created_at TEXT NOT NULL DEFAULT (datetime('now')),
+               device_id INTEGER,
+               text TEXT NOT NULL,
+               tool TEXT,
+               args TEXT,
+               tier TEXT,
+               status TEXT NOT NULL CHECK (status IN ('proposed', 'ok', 'refused', 'failed', 'cancelled', 'none')),
+               detail TEXT,
+               llm_call_id INTEGER
+           )"""
+    )
+
+
 MIGRATIONS: list[Migration] = [
     Migration("v1: drop recipient lists and own sent mail", _v1_drop_recipient_lists),
     Migration("v2: vacuum away the dropped data", _v2_vacuum, transactional=False),
@@ -314,9 +333,11 @@ MIGRATIONS: list[Migration] = [
     Migration("v8: devices", _v8_devices),
     Migration("v9: email kinds", _v9_email_kinds),
     Migration("v10: universal kinds and places", _v10_universal_places),
+    Migration("v11: commands", _v11_commands),
 ]
 
 BODY_RETENTION_DAYS = 7
+COMMAND_RETENTION_DAYS = 90
 
 
 def schema_version(conn: sqlite3.Connection) -> int:
@@ -561,6 +582,37 @@ class Store:
                 cutoff,
             )
         return cur.rowcount, expired
+
+    # --- desktop agent commands ------------------------------------------------
+
+    def add_command(self, *, device_id: int | None, text: str, tool: str | None, args: dict,
+                    tier: str | None, status: str, llm_call_id: int | None = None) -> int:
+        with self.conn:
+            return self.conn.execute(
+                """INSERT INTO commands (device_id, text, tool, args, tier, status, llm_call_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (device_id, text, tool, json.dumps(args, ensure_ascii=False), tier, status, llm_call_id),
+            ).lastrowid
+
+    def set_command_outcome(self, command_id: int, status: str, detail: str | None) -> bool:
+        """Only a 'proposed' command takes an outcome, so a second report (a double Enter) cannot
+        overwrite the first. Returns whether this call set it."""
+        with self.conn:
+            return self.conn.execute(
+                "UPDATE commands SET status = ?, detail = ? WHERE id = ? AND status = 'proposed'",
+                (status, detail, command_id),
+            ).rowcount == 1
+
+    def recent_commands(self, limit: int) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            """SELECT id, created_at, device_id, text, tool, args, tier, status, detail
+               FROM commands ORDER BY id DESC LIMIT ?""", (limit,)).fetchall()
+
+    def purge_old_commands(self, days: int = COMMAND_RETENTION_DAYS) -> int:
+        with self.conn:
+            return self.conn.execute(
+                "DELETE FROM commands WHERE created_at < datetime('now', ?)", (f"-{int(days)} days",)
+            ).rowcount
 
     # --- LLM cost ledger -------------------------------------------------------
 

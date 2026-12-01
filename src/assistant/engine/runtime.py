@@ -38,6 +38,7 @@ from .jobs import CheckMailJob, ExtractJob, ProfileHolder, ProfileWatchJob, Swee
 from .lock import EngineLock, lock_path
 from .logs import setup_logging, stop_logging
 from .scheduler import Scheduler
+from .telegram_alerts import ALERT_EVERY, AlertJob
 
 SWEEP_EVERY = timedelta(hours=1)
 CHECK_EVERY = timedelta(minutes=2)
@@ -86,6 +87,7 @@ class Engine:
                 ("extract", EXTRACT_EVERY, ExtractJob(self.store, llm, self.holder, cfg, bus, say,
                                                       workers=cfg.engine.extract_workers, cancel=self.stop)),
                 ("backup", BACKUP_EVERY, BackupJob(cfg.db_path, backup_folder(cfg), bus, say)),
+                ("telegram_alerts", ALERT_EVERY, AlertJob(self.store, cfg, bus, say)),
             ]
         jobs.append(("profile_watch", PROFILE_EVERY, ProfileWatchJob(self.store, cfg, self.holder, bus, say)))
         for name, every, job in jobs:

@@ -504,3 +504,13 @@ def test_commands_older_than_90_days_are_purged(tmp_path):
     store.conn.commit()
     assert store.purge_old_commands() == 1
     assert [r["text"] for r in store.recent_commands(5)] == ["new"]
+
+
+def test_v12_adds_the_telegram_alerts_table(tmp_path):
+    store = Store(tmp_path / "a.db")
+    store.conn.execute("INSERT INTO telegram_alerts (kind, ref, sent_at) VALUES ('email', 'm1', 'now')")
+    with pytest.raises(sqlite3.IntegrityError):
+        store.conn.execute("INSERT INTO telegram_alerts (kind, ref, sent_at) VALUES ('email', 'm1', 'again')")
+    with pytest.raises(sqlite3.IntegrityError):
+        store.conn.execute("INSERT INTO telegram_alerts (kind, ref, sent_at) VALUES ('other', 'x', 'now')")
+    store.close()

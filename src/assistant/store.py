@@ -322,6 +322,19 @@ def _v11_commands(conn: sqlite3.Connection) -> None:
     )
 
 
+def _v12_telegram_alerts(conn: sqlite3.Connection) -> None:
+    """What was already alerted on Telegram, so nothing is sent twice. ref: a message id, or
+    "<opportunity id>|<deadline>" (a moved deadline alerts again)."""
+    conn.execute(
+        """CREATE TABLE telegram_alerts (
+               kind TEXT NOT NULL CHECK (kind IN ('email', 'deadline')),
+               ref TEXT NOT NULL,
+               sent_at TEXT NOT NULL,
+               PRIMARY KEY (kind, ref)
+           )"""
+    )
+
+
 MIGRATIONS: list[Migration] = [
     Migration("v1: drop recipient lists and own sent mail", _v1_drop_recipient_lists),
     Migration("v2: vacuum away the dropped data", _v2_vacuum, transactional=False),
@@ -334,6 +347,7 @@ MIGRATIONS: list[Migration] = [
     Migration("v9: email kinds", _v9_email_kinds),
     Migration("v10: universal kinds and places", _v10_universal_places),
     Migration("v11: commands", _v11_commands),
+    Migration("v12: telegram alerts", _v12_telegram_alerts),
 ]
 
 BODY_RETENTION_DAYS = 7

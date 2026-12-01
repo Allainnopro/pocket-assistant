@@ -4,12 +4,12 @@ import { unwrap } from "@/api/client"
 import { keys } from "@/api/keys"
 import { utcStamp } from "@/lib/time"
 
-/** What the owner typed into the bar, newest first. Display only: nothing here can run again. */
+/** The last 5 things the owner typed into the bar, newest first. Display only: nothing here can run again. */
 export function CommandHistory() {
   const { client } = useAuth()
   const { data } = useQuery({
     queryKey: keys.commands,
-    queryFn: () => unwrap(client.GET("/api/commands", { params: { query: { limit: 50 } } })),
+    queryFn: () => unwrap(client.GET("/api/commands", { params: { query: { limit: 5 } } })),
   })
   if (!data) return null
   if (data.length === 0) return <p className="text-sm text-mist-2">No commands yet.</p>

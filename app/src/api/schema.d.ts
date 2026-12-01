@@ -346,6 +346,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** History */
+        get: operations["history_api_commands_get"];
+        put?: never;
+        /** Propose */
+        post: operations["propose_api_commands_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/commands/{command_id}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Outcome */
+        post: operations["record_outcome_api_commands__command_id__outcome_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -361,6 +396,34 @@ export interface components {
             monthly_soft_usd: number;
             /** Daily Usd */
             daily_usd: number;
+        };
+        /** CommandIn */
+        CommandIn: {
+            /** Text */
+            text: string;
+        };
+        /** CommandRow */
+        CommandRow: {
+            /** Id */
+            id: number;
+            /** Created At */
+            created_at: string;
+            /** Device Id */
+            device_id: number | null;
+            /** Text */
+            text: string;
+            /** Tool */
+            tool: string | null;
+            /** Args */
+            args: {
+                [key: string]: unknown;
+            } | null;
+            /** Tier */
+            tier: string | null;
+            /** Status */
+            status: string;
+            /** Detail */
+            detail: string | null;
         };
         /** Connections */
         Connections: {
@@ -533,6 +596,16 @@ export interface components {
             /** Urgent */
             urgent: boolean;
         };
+        /** Offline */
+        Offline: {
+            /**
+             * Offline
+             * @enum {string}
+             */
+            offline: "capped" | "error";
+            /** Say */
+            say: string;
+        };
         /** OpportunityDetail */
         OpportunityDetail: {
             /** Id */
@@ -633,6 +706,19 @@ export interface components {
             source: string;
             /** First Seen At */
             first_seen_at: string;
+        };
+        /** Outcome */
+        Outcome: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "refused" | "failed" | "cancelled";
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
         };
         /** PairRequest */
         PairRequest: {
@@ -737,6 +823,21 @@ export interface components {
         ProfileText: {
             /** Text */
             text: string;
+        };
+        /** Proposed */
+        Proposed: {
+            /** Id */
+            id: number;
+            /** Tool */
+            tool: string | null;
+            /** Args */
+            args?: {
+                [key: string]: unknown;
+            } | null;
+            /** Tier */
+            tier?: ("harmless" | "change") | null;
+            /** Say */
+            say: string;
         };
         /** Rescored */
         Rescored: {
@@ -1469,6 +1570,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProfileForm"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_api_commands_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandRow"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_api_commands_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommandIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Proposed"] | components["schemas"]["Offline"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_outcome_api_commands__command_id__outcome_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                command_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Outcome"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
                 };
             };
             /** @description Validation Error */

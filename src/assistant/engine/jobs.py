@@ -269,7 +269,8 @@ class ExtractJob:
 
 
 class SweepJob:
-    """The privacy rule: email bodies are deleted after 7 days, extracted or not."""
+    """The privacy rule: email bodies are deleted after 7 days, extracted or not.
+    Also drops commands older than 90 days."""
 
     def __init__(self, store: Store, log: Log = print) -> None:
         self.store, self.log = store, log
@@ -279,6 +280,7 @@ class SweepJob:
         if deleted:
             self.log(f"sweep: deleted {deleted} email bodies older than {BODY_RETENTION_DAYS} days "
                      f"({unextracted} never extracted)")
+        self.store.purge_old_commands()
 
 
 class ProfileWatchJob:

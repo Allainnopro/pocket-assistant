@@ -187,7 +187,7 @@ def run_engine(cfg: Config, dev: bool = False) -> None:
             if not failed:
                 password = secrets.token_urlsafe(32)  # new at each launch
                 ctx = ApiContext(cfg=cfg, holder=made[0].holder, bus=made[0].bus, launch_password=password,
-                                 stop=stop, dev=dev)
+                                 stop=stop, dev=dev, llm=llm)
                 server = ApiServer(create_app(ctx), cfg.api.port)
                 port = server.start()
                 log.info(f"engine started ({cfg.engine.extract_workers} extract workers)")

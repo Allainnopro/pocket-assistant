@@ -479,3 +479,28 @@ def test_v10_scores_unchanged(tmp_path):
     store = Store(tmp_path / "a.db")
     for row, (*_, expected) in zip(store.conn.execute("SELECT * FROM opportunities ORDER BY id").fetchall(), OLD_SCORES):
         assert score(opportunity_from_row(row), profile)[0] == expected, (row["title"], row["location"], row["mode"])
+
+
+# --- v11: commands --------------------------------------------------------------------
+
+def test_v11_adds_commands_to_a_v10_database(tmp_path):
+    db = tmp_path / "a.db"
+    Store(db, migrations=MIGRATIONS[:10]).close()
+    store = Store(db)
+    assert schema_version(store.conn) == len(MIGRATIONS) >= 11
+    cid = store.add_command(device_id=None, text="open notepad", tool="open_app", args={"name": "notepad"},
+                            tier="harmless", status="proposed")
+    store.set_command_outcome(cid, "ok", "opened")
+    assert [(r["id"], r["text"], r["status"]) for r in store.recent_commands(5)] == [(cid, "open notepad", "ok")]
+    with pytest.raises(sqlite3.IntegrityError):
+        store.conn.execute("INSERT INTO commands (text, status) VALUES ('x', 'bogus')")
+
+
+def test_commands_older_than_90_days_are_purged(tmp_path):
+    store = Store(tmp_path / "a.db")
+    old = store.add_command(device_id=None, text="old", tool=None, args={}, tier=None, status="none")
+    store.add_command(device_id=None, text="new", tool=None, args={}, tier=None, status="none")
+    store.conn.execute("UPDATE commands SET created_at = datetime('now', '-91 days') WHERE id = ?", (old,))
+    store.conn.commit()
+    assert store.purge_old_commands() == 1
+    assert [r["text"] for r in store.recent_commands(5)] == ["new"]

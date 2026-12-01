@@ -78,7 +78,7 @@ FALLBACK_WORST = EXPENSIVE
 
 # Who may spend past the monthly soft cap. Only extraction: without it, new
 # mail piles up unread. The digest falls back to the free template instead.
-PURPOSES = ("extract", "digest", "smoke", "record")
+PURPOSES = ("extract", "digest", "smoke", "record", "command")
 ESSENTIAL_PURPOSES = frozenset({"extract"})
 
 # The digest's token budget (plan section 5). Step 11 sends at most this much,

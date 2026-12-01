@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Check, TriangleAlert } from "lucide-react"
-import type { CSSProperties, ReactNode } from "react"
+import { useEffect, type CSSProperties, type ReactNode } from "react"
 import { useAuth } from "@/api/auth"
 import { unwrap } from "@/api/client"
 import { keys } from "@/api/keys"
@@ -12,6 +12,7 @@ import { ProfileForm } from "@/components/profile/ProfileForm"
 import { toast } from "@/components/Toast"
 import { Button } from "@/components/ui/button"
 import { step } from "@/lib/motion"
+import { clock } from "@/lib/time"
 
 // A plain list: big bold headings split the sections; no boxes.
 const section = "flex flex-col"
@@ -55,6 +56,50 @@ const needsFix = (words: string, command: string) => (
     <Copyable text={command} />
   </>
 )
+
+const PAIR_POLL_MS = 3000
+type TelegramState = { paired: boolean; blocked: boolean; token_saved: boolean }
+
+/** Pairing the bot: a one-time code the owner sends it as /start <code>, valid 10 minutes. */
+function TelegramStatus({ telegram }: { telegram: TelegramState }) {
+  const { client } = useAuth()
+  const queryClient = useQueryClient()
+  const pair = useMutation({
+    mutationFn: () => unwrap(client.POST("/api/telegram/pair")),
+    onError: () => toast("Couldn't make a pairing code. Try again.", "alert"),
+  })
+  const unpair = useMutation({
+    mutationFn: () => unwrap(client.POST("/api/telegram/unpair")),
+    onSuccess: () => { pair.reset(); void queryClient.invalidateQueries({ queryKey: keys.settings }) },
+    onError: () => toast("Couldn't unpair. Try again.", "alert"),
+  })
+  const waiting = Boolean(pair.data) && !telegram.paired
+  useEffect(() => {  // while a code is out, look for the pairing every few seconds
+    if (!waiting) return
+    const timer = setInterval(() => void queryClient.invalidateQueries({ queryKey: keys.settings }), PAIR_POLL_MS)
+    return () => clearInterval(timer)
+  }, [waiting, queryClient])
+  if (!telegram.token_saved) return needsFix("No bot token yet", "on the VM, as pocket: assistant set-key telegram (see deploy/README.md)")
+  const unpairButton = <Button size="sm" variant="outline" disabled={unpair.isPending} onClick={() => unpair.mutate()}>Unpair</Button>
+  if (telegram.blocked) {
+    return (
+      <>
+        <span data-severity="alert" className="flex items-center gap-1.5 text-alert"><TriangleAlert className="size-4" aria-hidden />Bot blocked</span>
+        <span className="text-xs text-mist-2">press Start in your Telegram chat with the bot</span>
+        {unpairButton}
+      </>
+    )
+  }
+  if (telegram.paired) return <>{ok("Paired")}{unpairButton}</>
+  if (pair.data) {
+    return (
+      <span className="text-xs text-mist-2">
+        Send <code className="text-mist">/start {pair.data.code}</code> to your bot, until {clock(pair.data.expires_at)}
+      </span>
+    )
+  }
+  return <Button size="sm" variant="outline" disabled={pair.isPending} onClick={() => pair.mutate()}>Pair</Button>
+}
 
 function Limit({ label, value, setting, style }: { label: string; value: string; setting: string; style: CSSProperties }) {
   return (
@@ -103,7 +148,7 @@ export function Settings() {
             {youtube?.key_saved ? ok("Key saved") : needsFix("No key yet", "on the VM, as pocket: assistant set-key youtube (see deploy/README.md)")}
           </Connection>
           <Connection name="Telegram" style={step(4)}>
-            {telegram.paired ? ok("Paired") : <span className="text-mist-2">Arrives with Telegram</span>}
+            <TelegramStatus telegram={telegram} />
           </Connection>
         </section>
 

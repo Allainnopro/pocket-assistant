@@ -12,7 +12,7 @@ function settings(gmail: Record<string, unknown> = {}, more: Settings = {}): Set
       gmail: { address: "me@gmail.com", signed_in: true, last_ok_check_at: "2026-11-17T14:42:00+00:00", ...gmail },
       anthropic: { key_saved: true },
       youtube: { key_saved: true },
-      telegram: { paired: false },
+      telegram: { paired: false, blocked: false, token_saved: false },
     },
     caps: { monthly_soft_usd: 5, daily_usd: 1 },
     for_you_min_score: 60,
@@ -60,11 +60,45 @@ test("an expired Gmail sign-in is an alert with the command to fix it", async ()
   expect(within(gmail).getByText("on the VM, as pocket: assistant set-key gmail (see deploy/README.md)")).toBeInTheDocument()
 })
 
-test("Telegram has no button yet", async () => {
+const telegramRow = async () => (await screen.findByText("Telegram")).closest("[data-connection]") as HTMLElement
+const withTelegram = (telegram: Settings) =>
+  settings({}, { connections: { ...(settings().connections as Settings), telegram } })
+
+test("Telegram without a token says how to save one", async () => {
   render(settings())
-  const telegram = (await screen.findByText("Telegram")).closest("[data-connection]") as HTMLElement
-  expect(within(telegram).getByText("Arrives with Telegram")).toBeInTheDocument()
-  expect(within(telegram).queryByRole("button")).toBeNull()
+  const row = await telegramRow()
+  expect(within(row).getByText("on the VM, as pocket: assistant set-key telegram (see deploy/README.md)")).toBeInTheDocument()
+  expect(within(row).queryByRole("button", { name: "Pair" })).toBeNull()
+})
+
+test("Pair shows the code to send the bot", async () => {
+  const { calls } = render(withTelegram({ paired: false, blocked: false, token_saved: true }),
+    { "/api/telegram/pair": { code: "482913", expires_at: "2026-11-03T03:10:00+00:00" } })
+  fireEvent.click(within(await telegramRow()).getByRole("button", { name: "Pair" }))
+  expect(await screen.findByText("/start 482913")).toBeInTheDocument()
+  expect(screen.getByText(/until 10:10/)).toBeInTheDocument() // 03:10 UTC is 10:10 in HCMC
+  expect(calls.some((c) => c.method === "POST" && new URL(c.url).pathname === "/api/telegram/pair")).toBe(true)
+})
+
+test("paired shows Unpair, which posts and refetches settings", async () => {
+  let paired = true
+  const { calls } = render(withTelegram({ paired: true, blocked: false, token_saved: true }), {
+    "/api/settings": () => withTelegram({ paired, blocked: false, token_saved: true }),
+    "/api/telegram/unpair": () => { paired = false; return { ok: true } },
+  })
+  const row = await telegramRow()
+  expect(within(row).getByText("Paired")).toBeInTheDocument()
+  fireEvent.click(within(row).getByRole("button", { name: "Unpair" }))
+  expect(await within(row).findByRole("button", { name: "Pair" })).toBeInTheDocument()
+  expect(calls.some((c) => c.method === "POST" && new URL(c.url).pathname === "/api/telegram/unpair")).toBe(true)
+})
+
+test("a blocked bot asks to press Start, with Unpair", async () => {
+  render(withTelegram({ paired: true, blocked: true, token_saved: true }))
+  const row = await telegramRow()
+  expect(within(row).getByText("Bot blocked").closest("[data-severity]")).toHaveClass("text-alert")
+  expect(within(row).getByText("press Start in your Telegram chat with the bot")).toBeInTheDocument()
+  expect(within(row).getByRole("button", { name: "Unpair" })).toBeInTheDocument()
 })
 
 test("limits are read-only and name their config.toml keys", async () => {

@@ -134,3 +134,7 @@ def test_prompt_lists_platforms_and_defaults():
     for name in ("spotify", "maps", "translate", "shopee", "wikipedia", "github"):
         assert name in SYSTEM_PROMPT
     assert "play_youtube" not in SYSTEM_PROMPT and "web_search" not in SYSTEM_PROMPT
+
+
+def test_prompt_keeps_title_by_artist_and_version_words():
+    assert "TITLE by ARTIST" in SYSTEM_PROMPT and "nightcore" in SYSTEM_PROMPT and "playlist" in SYSTEM_PROMPT

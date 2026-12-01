@@ -188,6 +188,8 @@ SYSTEM_PROMPT = (
     + f"\nIf the owner names no platform, use {DEFAULTS['play']} for play and {DEFAULTS['search']} for search;"
     " pick maps for places and directions, translate for translations, shopee for shopping.\n"
     "If the owner names a platform not in the list, answer tool null and say which platforms you know."
+    "\nFor play, the query is the owner's own words for the song: write TITLE by ARTIST when they name an artist,"
+    " and keep words like playlist, nightcore, sped up, slowed, remix, live or cover exactly as they said them."
     + "\nReply with one JSON object: {\"tool\": name, \"args\": {...}, \"say\": short line}.\n"
     "Use one tool only. If none fits, answer {\"tool\": null, \"args\": {}, \"say\": a short reason}.\n"
     "Never invent tools or arguments. Never put shell commands or file paths to run in any argument."

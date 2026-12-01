@@ -315,3 +315,31 @@ def test_a_title_with_by_in_it_falls_back_to_a_plain_search():
 def test_only_versions_found_still_plays_the_best_of_them():
     results = [track("Skyfall - Slowed + Reverb", "skyemane")]
     assert find_with({"Skyfall": results}, "Skyfall")[0][1] == "Skyfall - Slowed + Reverb by skyemane"
+
+
+def test_an_artist_named_without_by_still_wins():  # history 2026-12-01: "Skyfall Adele" played elivator
+    results = [track("Skyfall Adele", "elivator"), track("Skyfall", "Adele"), track("Skyfall", "TommyMuzzic")]
+    assert find_with({"Skyfall Adele": results}, "Skyfall Adele")[0][1] == "Skyfall by Adele"
+
+
+def test_an_asked_version_of_another_song_never_wins():  # history: "Starship nightcore" played Stereo Love
+    results = [track("Stereo Love (Nightcore)", "Syrex"), track("Starship", "Nicki Minaj", "album"),
+               track("Starship - Nightcore", "Nightcore Hits")]
+    found, _ = find_with({"Starship nightcore version": results}, "Starship nightcore version")
+    assert found[1] == "Starship - Nightcore by Nightcore Hits"
+    found, _ = find_with({"Starship nightcore version": results[:2]}, "Starship nightcore version")
+    assert found[1] == "Starship by Nicki Minaj"  # no nightcore of it: the song itself beats another song
+
+
+def test_no_asked_version_found_plays_the_original_not_another_version():  # real result for Starship
+    found, asked = find_with({"Starship nightcore version": [track("Starship - Slowed", "daxxel.bat")],
+                              "Starship": [track("Starship", "Nicki Minaj", "album")]},
+                             "Starship nightcore version")
+    assert found[1] == "Starship by Nicki Minaj"
+    assert asked == [("Starship nightcore version", "10"), ("Starship", "10")]
+
+
+def test_a_plural_or_singular_title_still_counts():  # real result: "Starship nightcore" → "Starships (Nightcore)"
+    results = [track("Starships (Nightcore)", "Syrex"), track("Starship - Slowed", "daxxel.bat")]
+    assert find_with({"Starship nightcore version": results}, "Starship nightcore version")[0][1] == \
+        "Starships (Nightcore) by Syrex"

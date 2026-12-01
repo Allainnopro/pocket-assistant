@@ -191,8 +191,14 @@ class Spotify:
             best = _best_track(self._tracks(f"track:{title} artist:{artist}"), query, title, artist)
             if best:
                 return best
-        return _best_track(self._tracks(query), query, query if artist is None else title, None,
-                           allow_any_artist=True)
+        tracks = self._tracks(query)
+        asked = {w.lower() for w in VERSION_WORDS.findall(query)}
+        if asked and not any(asked <= _versions(t) for t in tracks):
+            # no such version on Spotify: the plain title finds the original, which beats some other version
+            plain = " ".join(w for w in VERSION_WORDS.sub(" ", query).split() if fold(w) not in FILLER)
+            seen = {t["uri"] for t in tracks}
+            tracks += [t for t in self._tracks(plain) if t["uri"] not in seen] if plain else []
+        return _best_track(tracks, query, query if artist is None else title, None, allow_any_artist=True)
 
     def _own_playlist(self, name: str) -> tuple[str, str] | None:
         wanted = fold(name)
@@ -239,21 +245,41 @@ class Spotify:
         raise SpotifyError("no_device")
 
 
+FILLER = {"by", "the", "a", "version", "song"}  # words that never name the song
+
+
+def _versions(t: dict) -> set[str]:
+    """The version words in a track's title, album and artists."""
+    artists = " ".join(a.get("name", "") for a in t.get("artists") or [])
+    text = f"{t.get('name', '')} {(t.get('album') or {}).get('name', '')} {artists}"
+    return {w.lower() for w in VERSION_WORDS.findall(text)}
+
+
+def _tokens(text: str) -> list[str]:
+    return re.findall(r"\w+", fold(text))
+
+
 def _best_track(tracks: list[dict], query: str, title: str, artist: str | None, *,
                 allow_any_artist: bool = False) -> tuple[str, str] | None:
-    """Spotify's order, re-ranked: the named artist, then no unasked-for version words, then the asked-for
-    ones, then the exact title, then an album or single over a compilation. With an artist named, other artists don't count."""
+    """Spotify's order, re-ranked: the named artist; every word of the song in its title or artists (so a
+    nightcore of another song can't win); an artist the owner's words name ("Skyfall Adele"); no unasked-for
+    version words, then the asked-for ones; the exact title; an album or single over a compilation. With an artist named, other artists don't count."""
     asked = {w.lower() for w in VERSION_WORDS.findall(query)}
 
     def artists(t: dict) -> list[str]:
         return [a.get("name", "") for a in t.get("artists") or []]
 
+    wanted = set(_tokens(VERSION_WORDS.sub(" ", query))) - FILLER
+    query_words = f" {' '.join(_tokens(query))} "
+
     def rank(pair: tuple[int, dict]) -> tuple:
         index, t = pair
-        words = f"{t.get('name', '')} {(t.get('album') or {}).get('name', '')} {' '.join(artists(t))}"
-        present = {w.lower() for w in VERSION_WORDS.findall(words)}
+        present = _versions(t)
+        have = {w.removesuffix("s") for w in _tokens(f"{t.get('name', '')} {' '.join(artists(t))}")}
+        has_all = {w.removesuffix("s") for w in wanted} <= have  # "starship" finds "Starships"
+        artist_said = any(_tokens(a) and f" {' '.join(_tokens(a))} " in query_words for a in artists(t))
         return (artist is not None and any(fold(artist) == fold(a) for a in artists(t)),
-                not present - asked, asked <= present, fold(t.get("name", "")) == fold(title),
+                has_all, artist_said, not present - asked, asked <= present, fold(t.get("name", "")) == fold(title),
                 (t.get("album") or {}).get("album_type") != "compilation", -index)
 
     candidates = list(enumerate(tracks))

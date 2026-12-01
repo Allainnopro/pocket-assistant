@@ -1,6 +1,7 @@
 //! Pocket Assistant's desktop app: a tray icon and the dashboard window, a viewer of the engine on the cloud VM.
 
 pub mod settings;
+pub mod tools;
 
 use serde::Serialize;
 use std::path::PathBuf;
@@ -304,7 +305,9 @@ pub fn run() {
             get_hotkey,
             set_hotkey,
             hotkey_error,
-            hide_bar
+            hide_bar,
+            tools::run_tool,
+            tools::refresh_apps
         ])
         .on_window_event(|window, event| {
             // closing the dashboard only hides it: it opens again instantly from the tray

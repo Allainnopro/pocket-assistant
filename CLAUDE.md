@@ -46,7 +46,7 @@ Budget: LLM soft cap $5/month and $1/day in config.toml (the $10 soft cap arrive
 - **UI rule (all milestones):** a selected option must look clearly selected, including when disabled in the dark theme.
 - **Out of v1:** reading chat apps, phone notifications, news, and voice (voice is v2).
 - **Done 2026-11-30:** the "universal profile" (several levels, interest catalogue, 19 formats, several homes from a GeoNames place list; places stored as facts and judged against homes at scoring time), merged in PR #10 and live on the VM. Spec: `docs/superpowers/specs/2026-11-30-universal-profile-design.md`.
-- **Next up:** M6 (Telegram + desktop agent). The M5 live checks are skipped for now by the owner's choice.
+- **Next up:** M6 part 2 (two-way Telegram). Before it or M7: limit app commands to their windows (Tauri AppManifest) and add a CSP. The M5 live checks are skipped for now by the owner's choice.
 
 ## How to work with the owner
 - Explain every non-trivial change like a senior engineer teaching a student: what it does, why this design, what the tradeoff is. Keep it simple.
@@ -98,7 +98,7 @@ assistant auth | sync --days 7 | list [--source X] | stats
 - [x] **M3: Dashboard.** React dashboard: Today, Opportunities, Emails, Reports, Settings.
 - [x] **M4: Desktop app.** Tauri 2 tray app around the dashboard.
 - [ ] **M5: Cloud engine** (code done; live move done 2026-11-28, issue #6; a few live checks still to record). The profile form (PR #9) follows it. The engine on a free Google Cloud VM; the PC and laptop are viewers (Connect screen, offline banner, profile editor in Settings); nightly backups downloaded by the keeper PC. Spec: `docs/superpowers/specs/2026-11-26-m5-cloud-engine-design.md`.
-- [ ] **M6: Telegram + desktop agent.** Part 1, the desktop agent (hotkey command bar, direct Windows tools, YouTube), is done on branch `m6a-desktop-agent`, pending merge. Spec: `docs/superpowers/specs/2026-11-30-m6a-desktop-agent-design.md`. Part 2: two-way Telegram.
+- [ ] **M6: Telegram + desktop agent.** Part 1, the desktop agent (hotkey command bar, direct Windows tools, YouTube), is done: merged in PR #13 and live on the VM (2026-12-01). Spec: `docs/superpowers/specs/2026-11-30-m6a-desktop-agent-design.md`. Part 2: two-way Telegram.
 - [ ] **M7: Claude Code.** Driving Claude Code, relaying its permission requests, remote mode.
 - [ ] **M8: Mail writes + briefings.** Narrow Gmail writes (own labels, archive, drafts), calendar through Apps Script, AI briefings and drafts.
 - [ ] **M9: Mascot.** Live2D mascot (spike first; pixi-live2d-display needs PIXI v6) and chat.

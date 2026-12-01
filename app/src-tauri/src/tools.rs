@@ -193,7 +193,7 @@ fn scan_start_menu() -> Vec<(String, PathBuf)> {
 }
 
 /// Rescans the Start Menu; returns how many shortcuts were found.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn refresh_apps() -> usize {
     let found = scan_start_menu();
     let count = found.len();
@@ -245,7 +245,7 @@ fn open_url(url: &str) -> Result<(), String> {
 }
 
 /// Runs one tool. Ok is a short line for the toast; Err is the reason it was refused or failed.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn run_tool(tool: String, args: Value) -> Result<String, String> {
     match tool.as_str() {
         "play_youtube" => {
@@ -284,7 +284,7 @@ pub fn run_tool(tool: String, args: Value) -> Result<String, String> {
         }
         "find_file" => find_file(&one_string(&args, "query", MAX_QUERY)?),
         "arrange_windows" => arrange_windows(&args),
-        "close_app" => close_app(&one_string(&args, "name", MAX_NAME)?),
+        "close_app" => close_app(&args),
         _ => Err(format!("Unknown tool `{tool}`")),
     }
 }
@@ -301,7 +301,10 @@ const MAX_SEARCH_DEPTH: usize = 5;
 const SEARCH_BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
 const SEARCH_FOLDERS: [&str; 6] = ["desktop", "documents", "downloads", "pictures", "music", "videos"];
 /// Files that can run code (or lead to code): find_file is a harmless tool, so these are shown in Explorer, never started.
-const REVEAL_ONLY: [&str; 21] = ["exe", "com", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msi", "msp", "scr", "lnk", "url", "hta", "cpl", "reg", "jar"];
+const REVEAL_ONLY: &[&str] = &[
+    "exe", "com", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msi", "msp", "scr", "lnk", "url", "hta", "cpl", "reg", "jar", "pif", "scf", "msc", "appref-ms",
+    "application", "settingcontent-ms", "ws", "wsc", "inf", "diagcab", "library-ms", "search-ms", "psd1", "ps1xml", "psc1", "msh", "msh1", "msh2", "mshxml", "msh1xml", "msh2xml", "gadget", "xll",
+];
 
 /// The paths of the last `find_file`; `open_found` opens only these.
 static FOUND: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
@@ -344,6 +347,9 @@ fn search(query: &str, roots: &[PathBuf], budget: std::time::Duration, list: imp
             break;
         }
         for entry in list(&dir) {
+            if std::time::Instant::now() >= deadline {
+                return hits;
+            }
             if entry.is_dir {
                 if depth < MAX_SEARCH_DEPTH {
                     queue.push_back((entry.path, depth + 1));
@@ -375,7 +381,9 @@ fn find_file(query: &str) -> Result<String, String> {
 }
 
 fn must_reveal(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| REVEAL_ONLY.contains(&e.to_lowercase().as_str()))
+    // Win32 drops trailing dots and spaces, so "x.exe." and "x.exe " are still x.exe: look past them
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").trim_end_matches(['.', ' ']);
+    name.rsplit_once('.').is_some_and(|(_, ext)| REVEAL_ONLY.contains(&ext.to_lowercase().as_str()))
 }
 
 fn pick_found(found: &[PathBuf], index: usize) -> Result<PathBuf, String> {
@@ -383,7 +391,7 @@ fn pick_found(found: &[PathBuf], index: usize) -> Result<PathBuf, String> {
 }
 
 /// Opens one result of the last `find_file`. Programs, scripts and shortcuts are shown in Explorer instead.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_found(index: usize) -> Result<(), String> {
     let path = pick_found(&FOUND.lock().expect("found lock"), index)?;
     if !path.is_file() {
@@ -398,7 +406,7 @@ pub fn open_found(index: usize) -> Result<(), String> {
 
 // ---- windows: arrange and close ----
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct Win {
     hwnd: isize,
     exe: String,
@@ -643,52 +651,85 @@ fn minimise(hwnd: isize) {
     }
 }
 
-fn close_app(name: &str) -> Result<String, String> {
-    let wins = list_windows();
-    let hits = match_windows(name, shortcut_exe_for(name).as_deref(), &wins);
-    close_windows(&hits.iter().map(|&i| &wins[i]).collect::<Vec<_>>(), &mut post_close)
-}
-
-fn arrange_windows(args: &Value) -> Result<String, String> {
-    let wins = list_windows();
-    match parse_arrange(args)? {
-        Arrange::MinimiseAll => {
-            wins.iter().for_each(|w| minimise(w.hwnd));
-            Ok(format!("Minimised {} windows", wins.len()))
-        }
-        Arrange::Pair(left, right) => {
-            let (l, r) = pick_pair(&left, &right, &wins)?;
-            let (left_rect, right_rect) = halves(work_area_of(wins[l].hwnd)?);
-            place(wins[l].hwnd, left_rect)?;
-            place(wins[r].hwnd, right_rect)?;
-            Ok(format!("Left: {}; right: {}", wins[l].title, wins[r].title))
-        }
-    }
-}
-
-/// What a change tool would touch, without touching it: the confirm row shows exactly these windows.
-#[tauri::command]
-pub fn preview_tool(tool: String, args: Value) -> Result<String, String> {
-    let wins = list_windows();
-    match tool.as_str() {
+/// The windows a change tool will act on, decided at preview time (what the confirm row shows) and nowhere else.
+/// Close: every match. Arrange pair: [left, right]. Minimise all: every listed window.
+fn resolve_targets(tool: &str, args: &Value, wins: &[Win]) -> Result<Vec<Win>, String> {
+    match tool {
         "close_app" => {
-            let name = one_string(&args, "name", MAX_NAME)?;
-            let hits = match_windows(&name, shortcut_exe_for(&name).as_deref(), &wins);
+            let name = one_string(args, "name", MAX_NAME)?;
+            let hits = match_windows(&name, shortcut_exe_for(&name).as_deref(), wins);
             if hits.is_empty() {
-                Err("No open window matches".to_string())
-            } else {
-                Ok(titles(hits.iter().map(|&i| &wins[i])))
+                return Err("No open window matches".to_string());
             }
+            Ok(hits.into_iter().map(|i| wins[i].clone()).collect())
         }
-        "arrange_windows" => match parse_arrange(&args)? {
-            Arrange::MinimiseAll => Ok(format!("All {} open windows", wins.len())),
+        "arrange_windows" => match parse_arrange(args)? {
+            Arrange::MinimiseAll if wins.is_empty() => Err("No open windows".to_string()),
+            Arrange::MinimiseAll => Ok(wins.to_vec()),
             Arrange::Pair(left, right) => {
-                let (l, r) = pick_pair(&left, &right, &wins)?;
-                Ok(titles([&wins[l], &wins[r]].into_iter()))
+                let (l, r) = pick_pair(&left, &right, wins)?;
+                Ok(vec![wins[l].clone(), wins[r].clone()])
             }
         },
         _ => Err("Nothing to preview".to_string()),
     }
+}
+
+/// The previewed set, with the tool+args it was made for.
+type Preview = Mutex<Option<(String, Vec<Win>)>>;
+static PREVIEW: Preview = Mutex::new(None);
+
+fn preview_key(tool: &str, args: &Value) -> String {
+    format!("{tool}\n{args}")
+}
+
+/// Takes the stored preview for exactly this tool+args (one confirm allows one run), and checks that every
+/// previewed window is still there with the same exe and title (a reused handle would differ).
+fn take_preview(store: &Preview, key: &str, fresh: &[Win]) -> Result<Vec<Win>, String> {
+    let (stored_key, set) = store.lock().expect("preview lock").take().ok_or("Nothing was confirmed; ask again")?;
+    if stored_key != key {
+        return Err("This is not what was confirmed; ask again".to_string());
+    }
+    if set.iter().any(|w| !fresh.iter().any(|f| f.hwnd == w.hwnd && f.exe == w.exe && f.title == w.title)) {
+        return Err("The windows changed since you confirmed; ask again".to_string());
+    }
+    Ok(set)
+}
+
+fn confirmed_targets(tool: &str, args: &Value) -> Result<Vec<Win>, String> {
+    take_preview(&PREVIEW, &preview_key(tool, args), &list_windows())
+}
+
+fn close_app(args: &Value) -> Result<String, String> {
+    let set = confirmed_targets("close_app", args)?;
+    close_windows(&set.iter().collect::<Vec<_>>(), &mut post_close)
+}
+
+fn arrange_windows(args: &Value) -> Result<String, String> {
+    let arrange = parse_arrange(args)?;
+    let set = confirmed_targets("arrange_windows", args)?;
+    match arrange {
+        Arrange::MinimiseAll => {
+            set.iter().for_each(|w| minimise(w.hwnd));
+            Ok(format!("Minimised: {}", titles(set.iter())))
+        }
+        Arrange::Pair(..) => {
+            let (left_rect, right_rect) = halves(work_area_of(set[0].hwnd)?);
+            place(set[0].hwnd, left_rect)?;
+            place(set[1].hwnd, right_rect)?;
+            Ok(format!("Left: {}; right: {}", set[0].title, set[1].title))
+        }
+    }
+}
+
+/// What a change tool will touch: lists the windows and remembers exactly that set. The change tool then acts
+/// only on this set, so the confirm row and the action cannot differ.
+#[tauri::command(async)]
+pub fn preview_tool(tool: String, args: Value) -> Result<String, String> {
+    let set = resolve_targets(&tool, &args, &list_windows())?;
+    let shown = titles(set.iter());
+    *PREVIEW.lock().expect("preview lock") = Some((preview_key(&tool, &args), set));
+    Ok(shown)
 }
 
 #[cfg(test)]
@@ -850,7 +891,10 @@ mod tests {
         for ext in ["exe", "com", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msi", "msp", "scr", "lnk", "url", "hta", "cpl", "reg", "jar", "EXE", "Lnk"] {
             assert!(must_reveal(Path::new(&format!(r"C:\x\f.{ext}"))), "{ext}");
         }
-        for ok in [r"C:\x\f.pdf", r"C:\x\f.txt", r"C:\x\noext", r"C:\x\f.exe.txt"] {
+        for tricky in ["f.exe.", "f.exe ", "f.exe. .", "f.pdf.exe", "F.EXE", "invoice.pdf.pif", "a.search-ms", "a.appref-ms", "a.xll"] {
+            assert!(must_reveal(Path::new(&format!(r"C:\x\{tricky}"))), "{tricky}");
+        }
+        for ok in [r"C:\x\f.pdf", r"C:\x\f.txt", r"C:\x\noext", r"C:\x\f.exe.txt", r"C:\x\f.pdf.", r"C:\x\exe"] {
             assert!(!must_reveal(Path::new(ok)), "{ok}");
         }
     }
@@ -902,5 +946,50 @@ mod tests {
         assert!(said.contains("One") && said.contains("Two"), "{said}");
         assert!(close_windows(&[], &mut |_| Ok(())).is_err(), "nothing matched is an error");
         assert!(close_windows(&all, &mut |_| Err("no".into())).is_err());
+    }
+
+    #[test]
+    fn search_checks_the_deadline_inside_a_folder() {
+        let slow_big = |_: &Path| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            (0..20).map(|i| entry(&format!("hit {i}.txt"), false)).collect::<Vec<_>>()
+        };
+        assert!(search("hit", &root(), std::time::Duration::from_millis(50), slow_big).is_empty());
+    }
+
+    #[test]
+    fn a_change_acts_only_on_what_was_previewed() {
+        let wins = [win(1, "Spotify.exe", "song"), win(2, "Code.exe", "a - Visual Studio Code")];
+        let args = json!({"name": "spotify"});
+        let key = preview_key("close_app", &args);
+        let store: Preview = Mutex::new(None);
+
+        let set = resolve_targets("close_app", &args, &wins).unwrap();
+        assert_eq!(set.iter().map(|w| w.hwnd).collect::<Vec<_>>(), [1]);
+        *store.lock().unwrap() = Some((key.clone(), set));
+        let acted = take_preview(&store, &key, &wins).unwrap();
+        assert_eq!(acted.iter().map(|w| w.hwnd).collect::<Vec<_>>(), [1], "action == preview");
+        assert!(take_preview(&store, &key, &wins).is_err(), "one confirm, one run");
+        assert!(take_preview(&store, &key, &wins).unwrap_err().contains("confirmed"));
+
+        let changed = [win(1, "Spotify.exe", "another song"), wins[1].clone()];
+        *store.lock().unwrap() = Some((key.clone(), resolve_targets("close_app", &args, &wins).unwrap()));
+        assert!(take_preview(&store, &key, &changed).unwrap_err().contains("changed"), "renamed window");
+        let reused = [win(1, "notepad.exe", "song")];
+        *store.lock().unwrap() = Some((key.clone(), resolve_targets("close_app", &args, &wins).unwrap()));
+        assert!(take_preview(&store, &key, &reused).is_err(), "handle reused by another app");
+        *store.lock().unwrap() = Some((key.clone(), resolve_targets("close_app", &args, &wins).unwrap()));
+        assert!(take_preview(&store, &preview_key("close_app", &json!({"name": "code"})), &wins).is_err(), "other args");
+    }
+
+    #[test]
+    fn minimise_all_previews_every_window() {
+        let wins = [win(1, "a.exe", "One"), win(2, "b.exe", "Two")];
+        let set = resolve_targets("arrange_windows", &json!({"minimise_all": true}), &wins).unwrap();
+        assert_eq!(set.len(), 2);
+        assert!(titles(set.iter()).contains("One") && titles(set.iter()).contains("Two"));
+        assert!(resolve_targets("arrange_windows", &json!({"minimise_all": true}), &[]).is_err());
+        let pair = resolve_targets("arrange_windows", &json!({"left": "a", "right": "b"}), &wins).unwrap();
+        assert_eq!(pair.iter().map(|w| w.hwnd).collect::<Vec<_>>(), [1, 2]);
     }
 }

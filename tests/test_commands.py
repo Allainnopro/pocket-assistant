@@ -42,8 +42,6 @@ def test_tier_comes_from_table_not_reply():
     reply("open_website", {"url": "javascript:alert(1)"}),
     reply("open_website", {"url": "file:///c:/x"}),
     reply("search", {"query": "a" * 201}),
-    reply("play", {"query": "x", "platform": "maps"}),
-    reply("play", {"query": "x", "platform": "tiktok"}),
     reply("search", {"query": "x", "platform": "translate", "to": "xx-yy"}),
     reply("search", {"query": "x", "platform": "translate", "to": "english"}),
     reply("open_app", {"name": "a" * 101}),
@@ -124,9 +122,12 @@ def test_translate_gets_a_language_and_others_drop_it():
     assert "to" not in parse_command(reply("search", {"query": "x", "platform": "maps", "to": "vi"})).args
 
 
-def test_unknown_platform_error_names_the_known_ones():
-    with pytest.raises(ValueError, match="youtube, spotify"):
-        parse_command(reply("play", {"query": "x", "platform": "tiktok"}))
+@pytest.mark.parametrize("tool,platform", [("play", "tiktok"), ("play", "maps"), ("search", "spotify")])
+def test_a_platform_not_allowed_is_a_refusal_naming_the_known_ones(tool, platform):
+    # a refusal, not an unusable answer: that would send the bar to its offline patterns and their default
+    p = parse_command(reply(tool, {"query": "x", "platform": platform}))
+    assert (p.tool, p.tier) == (None, None)
+    assert platform in p.say and ("youtube, spotify" in p.say if tool == "play" else "google" in p.say)
 
 
 def test_prompt_lists_platforms_and_defaults():

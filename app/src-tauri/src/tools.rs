@@ -135,6 +135,9 @@ fn platform_link(name: &str, kind: &str, query: &str, to: Option<&str>, spotify_
 }
 
 fn spotify_installed() -> bool {
+    if APPS.lock().expect("apps lock").is_empty() {
+        refresh_apps();
+    }
     APPS.lock().map(|apps| apps.iter().any(|(name, _)| name.eq_ignore_ascii_case("spotify"))).unwrap_or(false)
 }
 
@@ -961,6 +964,14 @@ mod tests {
             let link = platform_link(&p.name, kind, "a b&c/ợ", None, false).unwrap();
             assert_eq!(check_url(&link).unwrap(), link, "{}", p.name);
         }
+    }
+
+    #[test]
+    fn spotify_check_fills_an_empty_app_list() {
+        // on a fresh start nothing has scanned the Start Menu yet; every Windows install has some shortcuts
+        APPS.lock().unwrap().clear();
+        spotify_installed();
+        assert!(!APPS.lock().unwrap().is_empty());
     }
 
     #[test]

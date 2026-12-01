@@ -128,6 +128,13 @@ def test_spotify_and_search_skip_the_youtube_lookup(api, monkeypatch):
     assert post(api).json()["args"] == {"query": "x", "platform": "youtube"}
 
 
+def test_play_on_maps_is_refused_not_offline(api):
+    use_llm(api, message(tool="play", args={"query": "hits", "platform": "maps"}, say="Playing."))
+    body = post(api, "play hits on maps").json()
+    assert body["tool"] is None and "youtube, spotify" in body["say"]
+    assert api.store.recent_commands(1)[0]["status"] == "none"
+
+
 def test_outcome_updates_status(api):
     use_llm(api, NOTEPAD)
     cid = post(api).json()["id"]

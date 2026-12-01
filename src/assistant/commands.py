@@ -209,6 +209,17 @@ def command_request(text: str, model: str) -> LlmRequest:
     )
 
 
+def _platform_refusal(tool: Tool, platform: str | None) -> str | None:
+    """A platform the tool doesn't allow is a refusal the owner sees, not an unusable answer:
+    that would send the bar to its offline patterns, which quietly use the default platform."""
+    if platform is None or not issubclass(tool.args, _PlatformArgs):
+        return None
+    allowed = names_for(tool.args.kind)
+    if platform.strip().lower() in allowed:
+        return None
+    return f"{platform[:30]} is not a platform for {tool.args.kind}; I know {', '.join(allowed)}."
+
+
 def parse_command(text: str) -> Proposal:
     try:
         reply = CommandReply.model_validate_json(text)
@@ -217,6 +228,9 @@ def parse_command(text: str) -> Proposal:
         tool = TOOLS.get(reply.tool)
         if tool is None:
             raise ValueError(f"unknown tool {reply.tool!r}")
+        refusal = _platform_refusal(tool, reply.args.platform)
+        if refusal:
+            return Proposal(None, {}, None, refusal)
         args = tool.args.model_validate(reply.args.model_dump(exclude_none=True))
     except ValidationError as err:
         raise ValueError(f"invalid command reply: {err}") from err

@@ -452,8 +452,8 @@ test("history lists text, tool, outcome and time, newest first", async () => {
   expect(within(rows[2]).getByText("no tool")).toBeInTheDocument()
 })
 
-test("history asks for 50 rows and has an empty state", async () => {
+test("history asks for the latest 5 rows only and has an empty state", async () => {
   const { calls } = render(settings(), { "/api/commands": [] })
   expect(await screen.findByText("No commands yet.")).toBeInTheDocument()
-  expect(calls.some((c) => new URL(c.url).searchParams.get("limit") === "50")).toBe(true)
+  expect(calls.some((c) => new URL(c.url).searchParams.get("limit") === "5")).toBe(true)
 })

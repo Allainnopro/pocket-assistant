@@ -364,3 +364,32 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running Pocket Assistant");
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+    use std::collections::BTreeSet;
+
+    /// The app commands a capability file grants (`allow-<command>`, written kebab-case).
+    fn granted(capability: &str) -> BTreeSet<String> {
+        let parsed: Value = serde_json::from_str(capability).unwrap();
+        parsed["permissions"].as_array().unwrap().iter().filter_map(Value::as_str)
+            .filter_map(|p| p.strip_prefix("allow-")).map(|c| c.replace('-', "_")).collect()
+    }
+
+    fn set(names: &[&str]) -> BTreeSet<String> {
+        names.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn each_window_may_call_only_its_own_commands() {
+        // the bar runs laptop tools and reads the connection; it can't change settings or keys
+        assert_eq!(granted(include_str!("../capabilities/bar.json")),
+            set(&["load_connection", "hide_bar", "run_tool", "preview_tool", "open_found"]));
+        // the dashboard manages the connection, backups and the hotkey; it can't run laptop tools
+        assert_eq!(granted(include_str!("../capabilities/default.json")),
+            set(&["load_connection", "check_address", "legacy_key", "save_connection", "forget_connection",
+                  "report_connection", "latest_backup_date", "save_backup", "get_hotkey", "set_hotkey",
+                  "hotkey_error", "refresh_apps"]));
+    }
+}

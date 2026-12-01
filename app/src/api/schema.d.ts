@@ -415,6 +415,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/spotify/play": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Play */
+        post: operations["play_api_spotify_play_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -464,6 +481,7 @@ export interface components {
             gmail: components["schemas"]["GmailConnection"];
             anthropic: components["schemas"]["AnthropicConnection"];
             youtube: components["schemas"]["YouTubeConnection"];
+            spotify: components["schemas"]["SpotifyConnection"];
             telegram: components["schemas"]["TelegramConnection"];
         };
         /** Counts */
@@ -772,6 +790,18 @@ export interface components {
             /** Key */
             key: string;
         };
+        /** PlayIn */
+        PlayIn: {
+            /** Uri */
+            uri: string;
+            /** Device */
+            device: string;
+        };
+        /** Played */
+        Played: {
+            /** Played On */
+            played_on: string;
+        };
         /** ProfileFilter */
         ProfileFilter: {
             /** Drop Sender Domains */
@@ -967,6 +997,15 @@ export interface components {
             month_usd: number;
             /** Monthly Soft Cap Usd */
             monthly_soft_cap_usd: number;
+        };
+        /** SpotifyConnection */
+        SpotifyConnection: {
+            /** Signed In */
+            signed_in: boolean;
+            /** Renew By */
+            renew_by: string | null;
+            /** Expired */
+            expired: boolean;
         };
         /** Status */
         Status: {
@@ -1773,6 +1812,39 @@ export interface operations {
                     "application/json": {
                         [key: string]: boolean;
                     };
+                };
+            };
+        };
+    };
+    play_api_spotify_play_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlayIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Played"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

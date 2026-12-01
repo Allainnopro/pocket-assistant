@@ -311,6 +311,7 @@ def spotify_login(cfg) -> None:
     store = Store(cfg.db_path)
     try:
         store.set_state("spotify_signed_in_at", utc_now().isoformat(timespec="seconds"))
+        store.set_state("spotify_expired", None)
     finally:
         store.close()
     print(f"Signed in to Spotify. Saved to {_saved_to()}. Restart the engine so it picks this up.")

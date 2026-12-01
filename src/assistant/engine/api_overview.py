@@ -20,6 +20,7 @@ from ..rank import score
 from .api_deps import Authorized, Ctx, Db, today_in_hcmc, utc_text
 from .api_emails import KIND_SQL, URGENT_SQL, VISIBLE_SQL, EmailKind, urgent_since
 from .api_opportunities import BEST_FIRST, FOR_YOU, NEW_TODAY, OPEN, ROW_COLUMNS, OpportunityRow, row_model
+from .api_spotify import spotify_state
 from .events import RANKING_CHANGED
 
 router = APIRouter()
@@ -197,6 +198,12 @@ class YouTubeConnection(BaseModel):
     key_saved: bool
 
 
+class SpotifyConnection(BaseModel):
+    signed_in: bool
+    renew_by: str | None  # YYYY-MM-DD: the sign-in lasts 6 months
+    expired: bool
+
+
 class TelegramConnection(BaseModel):
     paired: bool
     blocked: bool  # the owner blocked the bot: alerts stop until they press Start
@@ -207,6 +214,7 @@ class Connections(BaseModel):
     gmail: GmailConnection
     anthropic: AnthropicConnection
     youtube: YouTubeConnection
+    spotify: SpotifyConnection
     telegram: TelegramConnection
 
 
@@ -253,6 +261,8 @@ def settings(_: Authorized, ctx: Ctx, db: Db) -> Settings:
                                   last_ok_check_at=db.get_state("last_ok_check_at")),
             anthropic=AnthropicConnection(key_saved=_key_saved()),
             youtube=YouTubeConnection(key_saved=_key_saved("youtube")),
+            spotify=SpotifyConnection(**dict(zip(("signed_in", "renew_by", "expired"),
+                                                 spotify_state(db, ctx.clock())))),
             telegram=TelegramConnection(paired=db.get_state("telegram_chat_id") is not None,
                                         blocked=db.get_state("telegram_blocked") is not None,
                                         token_saved=_key_saved("telegram"))),

@@ -32,6 +32,7 @@ from ..costs import TIMEZONE
 from ..links import ADDRESS
 from ..llm import LLM
 from ..pipeline import utc_now
+from ..spotify import Spotify
 from ..store import Store
 from .devices import device_for_key
 from .events import EventBus
@@ -47,6 +48,7 @@ class ApiContext:
     stop: threading.Event
     dev: bool = False
     llm: LLM | None = None  # None in dev mode: commands answer offline
+    spotify: Spotify | None = None  # None without [spotify] client_id, or in dev mode
     clock: Callable[[], datetime] = utc_now
 
 

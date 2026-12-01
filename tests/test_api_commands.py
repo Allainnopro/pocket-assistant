@@ -135,6 +135,45 @@ def test_play_on_maps_is_refused_not_offline(api):
     assert api.store.recent_commands(1)[0]["status"] == "none"
 
 
+class FakeSpotify:
+    def __init__(self, found=None, error=None):
+        self.found, self.error, self.queries = found, error, []
+
+    def find(self, query):
+        self.queries.append(query)
+        if self.error:
+            raise self.error
+        return self.found
+
+
+SPOTIFY_PLAY = message(tool="play", args={"query": "Skyfall Adele", "platform": "spotify"}, say="Playing.")
+TRACK = "spotify:track:" + "A" * 22
+
+
+def use_spotify(api, fake):
+    api.app.state.ctx = replace(api.app.state.ctx, spotify=fake)
+
+
+def test_spotify_play_gets_the_found_uri_and_name(api):
+    use_llm(api, SPOTIFY_PLAY)
+    use_spotify(api, FakeSpotify((TRACK, "Skyfall by Adele")))
+    body = post(api).json()
+    assert body["args"] == {"query": "Skyfall Adele", "platform": "spotify", "uri": TRACK, "name": "Skyfall by Adele"}
+
+
+@pytest.mark.parametrize("fake,reason", [
+    (None, "isn't set up"),
+    (FakeSpotify(None), "nothing found"),
+    (FakeSpotify(error=__import__("assistant.spotify", fromlist=["SpotifyError"]).SpotifyError("expired")),
+     "sign in to Spotify again"),
+])
+def test_spotify_problems_fall_back_to_the_search(api, fake, reason):
+    use_llm(api, SPOTIFY_PLAY)
+    use_spotify(api, fake)
+    body = post(api).json()
+    assert "uri" not in body["args"] and reason in body["say"]
+
+
 def test_outcome_updates_status(api):
     use_llm(api, NOTEPAD)
     cid = post(api).json()["id"]

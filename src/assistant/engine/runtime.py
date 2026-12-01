@@ -137,6 +137,17 @@ def wait_until_stopped(thread: threading.Thread, stop: threading.Event, *,
 DEV_PASSWORD_FILE = Path(__file__).resolve().parents[3] / "app" / ".launch-password"
 
 
+def _spotify(cfg: Config):
+    """The Spotify client when the owner's app is configured; signing in can come later (it reads the
+    vault on each use)."""
+    if not cfg.spotify.client_id:
+        return None
+    from ..spotify import Spotify
+    from ..vault import load, save
+
+    return Spotify(cfg.spotify.client_id, lambda: load("spotify"), lambda token: save("spotify", token))
+
+
 def _start_telegram(ctx: ApiContext, log: logging.Logger) -> None:
     """The bot runs only when its token is saved; saving one later takes an engine restart."""
     from ..errors import SecretError
@@ -204,7 +215,7 @@ def run_engine(cfg: Config, dev: bool = False) -> None:
             if not failed:
                 password = secrets.token_urlsafe(32)  # new at each launch
                 ctx = ApiContext(cfg=cfg, holder=made[0].holder, bus=made[0].bus, launch_password=password,
-                                 stop=stop, dev=dev, llm=llm)
+                                 stop=stop, dev=dev, llm=llm, spotify=None if dev else _spotify(cfg))
                 server = ApiServer(create_app(ctx), cfg.api.port)
                 port = server.start()
                 if not dev:  # --dev runs on a restored backup: it must not answer the real chat

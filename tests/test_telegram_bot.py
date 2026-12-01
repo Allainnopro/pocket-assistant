@@ -197,3 +197,8 @@ def test_flagged_mail_never_shows_its_subject(api):  # final review 3
     api.store.conn.commit()
     text = run(api, "/urgent")[0][1]
     assert "claim your prize" not in text and bot.FLAGGED in text
+
+
+def test_status_shows_spotify(api):
+    pair(api)
+    assert "Spotify: not set up" in run(api, "/status")[0][1]

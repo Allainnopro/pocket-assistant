@@ -172,3 +172,4 @@ Ctrl+Alt+Space → bar window (Tauri, transparent, always on top, bottom-right)
 10. **Esc or blur cancels an in-flight command.**
 11. **Long searches and previews run asynchronously,** so `find_file` cannot freeze the UI, and the search deadline is checked inside the directory loop.
 12. **`commands.llm_call_id` is unused for now:** `CallResult` does not expose the ledger id, so the column stays empty.
+13. **Store apps join the app list:** Microsoft Store apps (Notepad, Calculator, Store Spotify) have no `.lnk` in the Start Menu folders, so the scan also reads the Apps folder and adds entries whose id is a real app id (`Family_publisher!App`), opened through `shell:AppsFolder\<app id>`. A shortcut wins over a Store entry with the same name. Found live: `open notepad` failed before this.

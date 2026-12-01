@@ -100,3 +100,12 @@ test("the slash key opens the palette too, but not while typing in it", async ()
   await userEvent.type(input, "g/")
   expect(input).toHaveValue("g/")
 })
+
+test("nothing inside the shell can make the window itself scroll", async () => {
+  // An absolutely placed element with no positioned ancestor (an sr-only label deep in a long page) is laid out
+  // against the whole document and stretched it, so the window grew a second scrollbar moving the sidebar too.
+  renderApp("/opportunities", quiet)
+  const nav = await screen.findByRole("navigation")
+  const shell = nav.closest("aside")!.parentElement as HTMLElement
+  expect(shell.className.split(" ")).toEqual(expect.arrayContaining(["h-svh", "relative", "overflow-hidden"]))
+})

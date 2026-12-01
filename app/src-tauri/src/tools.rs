@@ -85,6 +85,15 @@ fn search_url(query: &str) -> String {
     format!("https://www.google.com/search?q={}", encode_query(query))
 }
 
+/// Only `C:\...` style paths: UNC (`\\server`, `//server`), device (`//./`) and verbatim (`//?/`) forms would
+/// reach the network or devices at the first filesystem call, so they are refused before any such call.
+fn is_disk_path(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let mut parts = path.components();
+    matches!(parts.next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
+        && matches!(parts.next(), Some(Component::RootDir))
+}
+
 /// A known folder name, or an absolute path that is an existing directory. `known` maps a lowercase name to its path.
 fn resolve_folder(input: &str, known: impl Fn(&str) -> Option<PathBuf>) -> Result<PathBuf, String> {
     let name = input.trim();
@@ -92,7 +101,7 @@ fn resolve_folder(input: &str, known: impl Fn(&str) -> Option<PathBuf>) -> Resul
         return Ok(path);
     }
     let path = Path::new(name);
-    if !path.is_absolute() || name.starts_with(r"\\") {
+    if !is_disk_path(path) {
         return Err(format!("`{name}` is not a known folder or a full folder path"));
     }
     if path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
@@ -147,14 +156,25 @@ fn match_app(query: &str, names: &[String]) -> Result<usize, String> {
     }
 }
 
-fn scan_lnks(dir: &Path, out: &mut Vec<(String, PathBuf)>) {
+/// Uninstallers sit in the Start Menu too; they are never something a voice-style "open" should start.
+fn is_uninstaller(name: &str) -> bool {
+    name.trim_start().to_lowercase().starts_with("uninstall")
+}
+
+const MAX_SCAN_DEPTH: usize = 6;
+
+fn scan_lnks(dir: &Path, out: &mut Vec<(String, PathBuf)>, depth: usize) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else { continue };
         let path = entry.path();
-        if path.is_dir() {
-            scan_lnks(&path, out);
+        // file_type does not follow links, so a junction loop cannot recurse forever
+        if kind.is_dir() {
+            if depth < MAX_SCAN_DEPTH {
+                scan_lnks(&path, out, depth + 1);
+            }
         } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
-            if let Some(name) = path.file_stem().and_then(|s| s.to_str()) {
+            if let Some(name) = path.file_stem().and_then(|s| s.to_str()).filter(|n| !is_uninstaller(n)) {
                 out.push((name.to_string(), path));
             }
         }
@@ -165,7 +185,7 @@ fn scan_start_menu() -> Vec<(String, PathBuf)> {
     let mut found = Vec::new();
     for var in ["ProgramData", "APPDATA"] {
         if let Some(base) = std::env::var_os(var) {
-            scan_lnks(&Path::new(&base).join(r"Microsoft\Windows\Start Menu\Programs"), &mut found);
+            scan_lnks(&Path::new(&base).join(r"Microsoft\Windows\Start Menu\Programs"), &mut found, 0);
         }
     }
     found.sort_by_key(|(name, _)| name.to_lowercase());
@@ -229,7 +249,15 @@ fn open_url(url: &str) -> Result<(), String> {
 pub fn run_tool(tool: String, args: Value) -> Result<String, String> {
     match tool.as_str() {
         "play_youtube" => {
-            let url = check_youtube_url(&one_string(&args, "url", 2000)?)?;
+            // the engine sends the search text along with the link it found
+            if let Some(query) = args.get("query") {
+                if !query.as_str().is_some_and(|q| q.chars().count() <= MAX_QUERY) {
+                    return Err("`query` must be text of at most 200 characters".to_string());
+                }
+            }
+            let mut link_only = args.clone();
+            link_only.as_object_mut().ok_or("Arguments must be an object")?.remove("query");
+            let url = check_youtube_url(&one_string(&link_only, "url", 2000)?)?;
             open_url(&url)?;
             Ok("Opened YouTube".to_string())
         }
@@ -299,7 +327,7 @@ mod tests {
         assert!(resolve_folder(dir.to_str().unwrap(), known).is_ok());
         let file = std::env::current_exe().unwrap();
         assert!(resolve_folder(file.to_str().unwrap(), known).is_err(), "a file is not a folder");
-        for bad in [r"..\..", "../x", r"C:\nope\does\not\exist", r"\\server\share", "Downloads\\..", r"C:\Windows\..\Windows", "relative", ""] {
+        for bad in [r"..\..", "../x", r"C:\nope\does\not\exist", r"\\server\share", "//server/share", r"/\server\share", r"\/server/share", "//./C:/Windows", "//?/C:/Windows", "Downloads\\..", r"C:\Windows\..\Windows", "relative", ""] {
             assert!(resolve_folder(bad, known).is_err(), "{bad} should be refused");
         }
     }
@@ -314,6 +342,21 @@ mod tests {
         assert!(match_app("notepad & del x", &list).is_err());
         assert!(match_app("`rm -rf`", &list).is_err());
         assert!(match_app("  ", &list).is_err());
+    }
+
+    #[test]
+    fn uninstallers_are_not_apps() {
+        assert!(is_uninstaller("Uninstall Foo") && is_uninstaller("uninstall"));
+        assert!(!is_uninstaller("Foo Uninstaller") && !is_uninstaller("Notepad"));
+    }
+
+    #[test]
+    fn youtube_accepts_the_engines_args_shape() {
+        // refused by the YouTube check, not by the argument shape
+        let bad = run_tool("play_youtube".into(), json!({"query": "x", "url": "https://evil.com/"})).unwrap_err();
+        assert!(bad.contains("youtube.com"), "{bad}");
+        assert!(run_tool("play_youtube".into(), json!({"query": 5, "url": "https://www.youtube.com/x"})).is_err());
+        assert!(run_tool("play_youtube".into(), json!({"url": "https://www.youtube.com/x", "extra": 1})).is_err());
     }
 
     #[test]

@@ -135,7 +135,7 @@ def test_find_a_track_with_its_name_and_artist():
         {"uri": TRACK, "name": "Skyfall", "artists": [{"name": "Adele"}]}]}}})
     assert client(http).find("Skyfall Adele") == (TRACK, "Skyfall by Adele")
     q = parse_qs(urlsplit(http.calls("GET", "/v1/search")[0][1]).query)
-    assert q["type"] == ["track"] and q["limit"] == ["1"] and q["q"] == ["Skyfall Adele"]
+    assert q["type"] == ["track"] and q["limit"] == ["10"] and q["q"] == ["Skyfall Adele"]
 
 
 def test_a_query_is_encoded_once():  # Review Focus 5
@@ -244,3 +244,74 @@ def test_the_wait_has_one_deadline_and_requests_never_outlast_it():  # final rev
     assert err.value.kind == "no_device"
     assert now[0] <= spotify.PLAY_DEADLINE_S + 3 and len(http.calls("GET", "/v1/me/player/devices")) < spotify.DEVICE_POLLS
     assert all(t <= spotify.PLAY_DEADLINE_S for t in http.timeouts)
+
+
+def track(name, artist, album_type="single", album="A"):
+    return {"uri": "spotify:track:" + (name + artist + album).encode().hex()[:22].ljust(22, "0"), "name": name,
+            "artists": [{"name": artist}], "album": {"album_type": album_type, "name": album}}
+
+
+SKYFALL_RESULTS = [  # shaped like Spotify's real answer for "Skyfall by Adele"
+    track("Skyfall (made popular by Adele) [vocal version]", "Party Tyme", "compilation", "Pop Female Hits 8"),
+    track("Skyfall - Slowed + Reverb", "skyemane"),
+    track("Skyfall (Originally Perfomed By Adele) - Melody Karaoke Version", "ZZang KARAOKE", "album"),
+    track("Skyfall", "Adele", "single", "Skyfall"),
+    track("Skyfall - Orchestra Nightcore", "Nøvacore"),
+]
+
+
+def searching(results_by_query):
+    def answer(query):
+        return {"tracks": {"items": results_by_query.get(query, [])}}
+    return answer
+
+
+def find_with(results_by_query, query):
+    http = FakeHttp({("POST", "/api/token"): TOKEN_OK, ("GET", "/v1/search"): {}})
+    asked = []
+
+    def opener(request, timeout):
+        q = parse_qs(urlsplit(request.full_url).query)
+        if urlsplit(request.full_url).path == "/v1/search":
+            asked.append((q["q"][0], q["limit"][0]))
+            return io.BytesIO(json.dumps(searching(results_by_query)(q["q"][0])).encode())
+        return http(request, timeout)
+
+    found = Spotify(CLIENT, lambda: REFRESH, lambda t: None, opener=opener, sleep=lambda s: None).find(query)
+    return found, asked
+
+
+def test_by_artist_searches_with_filters_and_picks_the_original():
+    found, asked = find_with({"track:Skyfall artist:Adele": SKYFALL_RESULTS}, "Skyfall by Adele")
+    assert found[1] == "Skyfall by Adele" and asked == [("track:Skyfall artist:Adele", "10")]
+
+
+def test_without_an_artist_versions_are_skipped_and_the_exact_title_wins():
+    results = [track("AOT X Skyfall", "Farizki"), track("Skyfall - Sped Up", "skyemane"),
+               track("Skyfall", "Adele"), track("Skyfall", "TommyMuzzic")]
+    assert find_with({"Skyfall": results}, "Skyfall")[0][1] == "Skyfall by Adele"
+
+
+def test_the_album_release_beats_a_compilation():
+    results = [track("Attention", "Charlie Puth", "compilation", "Workout Songs"),
+               track("Attention", "Charlie Puth", "album", "Voicenotes")]
+    found, _ = find_with({"track:attention artist:charlie puth": results}, "attention by charlie puth")
+    assert found[0] == results[1]["uri"]
+
+
+def test_a_version_the_owner_asks_for_is_allowed():
+    results = [track("Skyfall", "Adele"), track("Skyfall - Orchestra Nightcore", "Nøvacore")]
+    found, _ = find_with({"Skyfall nightcore": results}, "Skyfall nightcore")
+    assert found[1] == "Skyfall - Orchestra Nightcore by Nøvacore"
+
+
+def test_a_title_with_by_in_it_falls_back_to_a_plain_search():
+    stand = [track("Stand by Me", "Ben E. King", "album")]
+    found, asked = find_with({"Stand by Me": stand}, "Stand by Me")
+    assert found[1] == "Stand by Me by Ben E. King"
+    assert asked == [("track:Stand artist:Me", "10"), ("Stand by Me", "10")]
+
+
+def test_only_versions_found_still_plays_the_best_of_them():
+    results = [track("Skyfall - Slowed + Reverb", "skyemane")]
+    assert find_with({"Skyfall": results}, "Skyfall")[0][1] == "Skyfall - Slowed + Reverb by skyemane"

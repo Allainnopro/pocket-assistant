@@ -160,6 +160,7 @@ export function Bar() {
       void outcome(r.id, failed ? "failed" : "ok", done)
       if (r.tool === "find_file") return setView({ kind: "files", files: parseFiles(done), selected: 0 })
       setView({ kind: "say", text: done, note, failed })
+      clearTimeout(hideTimer.current)
       hideTimer.current = setTimeout(hide, HIDE_MS)
     } catch (error) {
       void outcome(r.id, "failed", reason(error))
@@ -169,18 +170,39 @@ export function Bar() {
 
   // Remote mode (switched on in the tray or Settings, on this machine only): tell the engine, and while on, run
   // the Telegram commands meant for this machine like typed ones, with the bar shown so they are seen here.
-  const runRef = useRef(run)
-  runRef.current = run
+  async function runRemote(event: { id: number; tool: string; args: Record<string, unknown>; say: string }) {
+    // the owner is using the bar here: never replace their confirm, file list or pending request
+    if (busy.current || asking.current || viewRef.current.kind === "confirm" || viewRef.current.kind === "files") {
+      return void outcome(event.id, "refused", "the bar is in use at the laptop")
+    }
+    // claim first: an event that arrives late (a laptop waking up) finds the minute gone and runs nothing
+    const claimed = await client.POST("/api/commands/{command_id}/claim", { params: { path: { command_id: event.id } } })
+      .catch(() => null)
+    if (!claimed?.response.ok) return
+    busy.current = true
+    try {
+      await invoke("reveal_bar").catch(() => {})
+      await run({ id: event.id, tool: event.tool, args: event.args, say: event.say }, "From Telegram")
+    } finally {
+      busy.current = false
+    }
+  }
+  const runRemoteRef = useRef(runRemote)
+  runRemoteRef.current = runRemote
   useEffect(() => {
     if (signedOut) return
     let events: AbortController | null = null
     let cancelled = false
+    let latest = 0 // quick on/off/on switches: only the last sync may open (or close) the stream
     async function sync() {
+      const seq = ++latest
+      const on = await invoke<boolean>("get_remote").catch(() => false)
+      if (cancelled || seq !== latest) return
+      const { data } = await client.POST("/api/remote", { body: { on } }).catch(() => ({ data: undefined }))
+      if (cancelled || seq !== latest) return
       events?.abort()
       events = null
-      const on = await invoke<boolean>("get_remote").catch(() => false)
-      const { data } = await client.POST("/api/remote", { body: { on } }).catch(() => ({ data: undefined }))
-      if (cancelled || !on || !data) return
+      if (!on || !data) return
       const mine = data.device_id
       const controller = new AbortController()
       events = controller
@@ -190,8 +212,7 @@ export function Bar() {
         getPassword: () => password,
         onEvent: (event) => {
           if (event.kind !== "remote_command" || event.device_id !== mine) return
-          void invoke("reveal_bar").catch(() => {})
-          void runRef.current({ id: event.id, tool: event.tool, args: event.args, say: event.say }, "From Telegram")
+          void runRemoteRef.current(event)
         },
         onReconnect: () => {},
         onUnauthorized: () => controller.abort(),

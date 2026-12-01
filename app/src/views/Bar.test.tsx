@@ -11,6 +11,8 @@ let proposal: Reply
 let spotifyReply: Response
 let remoteOn: boolean
 let stream: string // what /api/events sends, as SSE text
+let streamGate: Promise<void> | null // holds /api/events until released
+let claimStatus: number
 let hold: Promise<void> | null // makes the engine answer late
 let tools: Record<string, (args: Record<string, unknown>) => unknown>
 let invoke: Mock<(cmd: string, args?: Record<string, unknown>) => Promise<unknown>>
@@ -19,7 +21,9 @@ const posts = (calls: Request[], suffix: string) => calls.filter((c) => c.method
 
 const hidden = () => invoke.mock.calls.some((c) => c[0] === "hide_bar")
 
-async function setup() {
+let emitTauri: (name: string) => void = () => {}
+
+async function setup(override?: (cmd: string) => Promise<unknown>) {
   const { fetch, calls } = fakeFetch(async (request) => {
     const path = new URL(request.url).pathname
     if (path === "/api/settings") return Response.json({})
@@ -31,10 +35,15 @@ async function setup() {
     }
     if (path === "/api/spotify/play") return spotifyReply.clone()
     if (path === "/api/remote") return Response.json({ device_id: 7 })
-    if (path === "/api/events") return new Response(stream, { headers: { "Content-Type": "text/event-stream" } })
+    if (path === "/api/events") {
+      await streamGate
+      return new Response(stream, { headers: { "Content-Type": "text/event-stream" } })
+    }
+    if (path.endsWith("/claim")) return Response.json({ ok: claimStatus === 200 }, { status: claimStatus })
     return Response.json({ ok: true })
   })
   invoke = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+    if (override && (cmd === "get_remote")) return override(cmd)
     if (cmd === "load_connection") return { baseUrl: "http://engine.test", key: "dk" }
     if (cmd === "hide_bar" || cmd === "open_found") return undefined
     if (cmd === "machine_name") return "LAPTOP-X"
@@ -44,7 +53,7 @@ async function setup() {
     if (!tool) throw new Error(`unexpected ${cmd}`)
     return tool(args?.args as Record<string, unknown>)
   })
-  inTheApp(invoke)
+  emitTauri = inTheApp(invoke).emit
   render(<AuthProvider fetch={fetch}><Bar /></AuthProvider>)
   await waitFor(() => expect(calls.some((c) => new URL(c.url).pathname === "/api/settings")).toBe(true))
   await act(async () => {})
@@ -58,6 +67,8 @@ beforeEach(() => {
   spotifyReply = Response.json({ played_on: "LAPTOP-X" })
   remoteOn = false
   stream = ""
+  streamGate = null
+  claimStatus = 200
 })
 
 const remoteEvent = (deviceId: number) =>
@@ -77,6 +88,54 @@ test("with remote mode on, a Telegram command for this machine runs and reports 
   expect(invoke.mock.calls.some((c) => c[0] === "reveal_bar")).toBe(true)
   expect(await posts(calls, "/api/remote")[0].clone().json()).toEqual({ on: true })
   await waitFor(() => expect(posts(calls, "/api/commands/31/outcome")).toHaveLength(1))
+})
+
+test("a remote command is claimed first; a refused claim runs nothing", async () => {  // final review 1
+  remoteOn = true
+  stream = remoteEvent(7)
+  claimStatus = 409
+  const run = vi.fn(() => "Opened Notepad")
+  tools["run_tool:open_app"] = run
+  const { calls } = await setup()
+  await waitFor(() => expect(posts(calls, "/api/commands/31/claim")).toHaveLength(1))
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+  expect(run).not.toHaveBeenCalled()
+  expect(posts(calls, "/api/commands/31/outcome")).toHaveLength(0)
+})
+
+test("a remote command never replaces a confirm the owner is looking at", async () => {  // final review 2
+  remoteOn = true
+  stream = remoteEvent(7)
+  let release = () => {}
+  streamGate = new Promise((resolve) => (release = resolve))
+  proposal = { id: 3, tool: "close_app", args: { name: "spotify" }, tier: "change", say: "Close Spotify?" }
+  tools["preview_tool:close_app"] = () => "Spotify"
+  const run = vi.fn(() => "Opened Notepad")
+  tools["run_tool:open_app"] = run
+  const { calls, user } = await setup()
+  await user.type(screen.getByRole("textbox"), "close spotify{Enter}")
+  await screen.findByText("Close these windows?")
+  release()
+  await waitFor(() => expect(posts(calls, "/api/commands/31/outcome")).toHaveLength(1))
+  expect(await posts(calls, "/api/commands/31/outcome")[0].clone().json()).toMatchObject({ status: "refused" })
+  expect(run).not.toHaveBeenCalled()
+  expect(screen.getByText("Close these windows?")).toBeInTheDocument()
+})
+
+test("switching remote mode off before the first switch settles leaves no listener", async () => {  // final review 3
+  remoteOn = true
+  let releaseGet = () => {}
+  const held = new Promise<void>((resolve) => (releaseGet = resolve))
+  const { calls } = await setup(async (cmd) => {
+    if (cmd === "get_remote") { const value = remoteOn; await held; return value }
+    return undefined
+  })
+  remoteOn = false
+  emitTauri("remote-changed")
+  releaseGet()
+  await waitFor(() => expect(posts(calls, "/api/remote").length).toBeGreaterThanOrEqual(1))
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+  expect(calls.some((c) => new URL(c.url).pathname === "/api/events")).toBe(false)
 })
 
 test("a Telegram command for another machine is ignored", async () => {

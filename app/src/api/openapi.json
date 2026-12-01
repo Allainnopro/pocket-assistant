@@ -1064,6 +1064,50 @@
           }
         }
       }
+    },
+    "/api/commands/{command_id}/claim": {
+      "post": {
+        "summary": "Claim Command",
+        "description": "The bar asks before running a Telegram command: only its target, only once, only within the minute.",
+        "operationId": "claim_command_api_commands__command_id__claim_post",
+        "parameters": [
+          {
+            "name": "command_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Command Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Claim Command Api Commands  Command Id  Claim Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

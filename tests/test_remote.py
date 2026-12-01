@@ -126,3 +126,47 @@ def test_an_unanswered_command_expires_once_and_a_late_outcome_is_refused(api, t
     assert len(told) == 1 and "laptop" in told[0] and "open notepad" in told[0]
     r = api.client.post(f"/api/commands/{old}/outcome", json={"status": "ok", "detail": "late"}, headers=bearer(key))
     assert r.status_code == 409
+
+
+def queued(api, did, age_s=0):
+    cid = api.store.add_command(device_id=did, text="open notepad", tool="open_app", args={}, tier="harmless",
+                                status="proposed", source="telegram")
+    api.store.conn.execute("UPDATE commands SET created_at = ? WHERE id = ?",
+                           ((api.clock() - timedelta(seconds=age_s)).strftime("%Y-%m-%d %H:%M:%S"), cid))
+    api.store.conn.commit()
+    return cid
+
+
+def claim(api, cid, key):
+    return api.client.post(f"/api/commands/{cid}/claim", headers=bearer(key))
+
+
+def test_only_the_target_claims_a_fresh_command_once(api):  # final review 1
+    did, key = api.pair("laptop")
+    _, other = api.pair("pc")
+    cid = queued(api, did)
+    assert claim(api, cid, other).status_code == 409
+    assert claim(api, cid, key).status_code == 200
+    assert claim(api, cid, key).status_code == 409
+
+
+def test_a_late_event_cannot_be_claimed_after_expiry(api, told):  # final review 1: told expired, never runs
+    did, key = api.pair("laptop")
+    cid = queued(api, did, age_s=61)
+    remote.expire(api.store, api.clock())
+    assert claim(api, cid, key).status_code == 409
+    fresh_but_old = queued(api, did, age_s=61)  # even before the expiry job runs
+    assert claim(api, fresh_but_old, key).status_code == 409
+
+
+def test_a_claimed_command_is_not_expired_until_it_has_had_time_to_run(api, told):
+    did, key = api.pair("laptop")
+    cid = queued(api, did, age_s=30)
+    assert claim(api, cid, key).status_code == 200
+    api.clock.advance(timedelta(seconds=60))
+    remote.expire(api.store, api.clock())
+    assert api.store.conn.execute("SELECT status FROM commands WHERE id = ?", (cid,)).fetchone()[0] == "proposed"
+    api.clock.advance(remote.RUN_LIMIT)
+    remote.expire(api.store, api.clock())
+    assert api.store.conn.execute("SELECT status, detail FROM commands WHERE id = ?", (cid,)).fetchone()[:] == (
+        "failed", "no result from laptop")

@@ -17,6 +17,7 @@ from ..vault import load
 
 EXPIRE_AFTER = timedelta(seconds=60)
 EXPIRE_EVERY = timedelta(seconds=30)
+RUN_LIMIT = timedelta(minutes=5)  # a claimed command with no outcome by then failed on the machine
 NO_MACHINE = "No machine is in remote mode. Turn it on in the tray on your laptop."
 NEEDS_CONFIRM = "That needs a confirm at the laptop."
 
@@ -51,7 +52,7 @@ def queue_remote(db: Store, ctx, text: str) -> str:
         return reason
     answer = ask(ctx, db, text)
     if isinstance(answer, Offline):
-        return f"AI is offline: {answer.say}"
+        return answer.say
     tool, args, tier, say = answer
     if tool is None:
         db.add_command(device_id=device["id"], text=text, tool=None, args={}, tier=None, status="none",
@@ -86,13 +87,33 @@ def relay_outcome(db: Store, command_id: int, status: str, detail: str | None) -
     tell(db, esc(detail or status) if status == "ok" else f"Couldn't: {esc(detail or status)}")
 
 
+def _sql_time(moment: datetime) -> str:
+    return moment.strftime("%Y-%m-%d %H:%M:%S")  # how SQLite's datetime('now') writes created_at
+
+
+def claim(db: Store, command_id: int, device_id: int, now: datetime) -> bool:
+    """The target machine takes a fresh Telegram command before running it, once. An event that reaches a
+    machine late (a laptop waking with it still in its socket) finds the minute gone and runs nothing."""
+    with db.conn:
+        return db.conn.execute(
+            """UPDATE commands SET claimed_at = ? WHERE id = ? AND device_id = ? AND source = 'telegram'
+               AND status = 'proposed' AND claimed_at IS NULL AND created_at >= ?""",
+            (_sql_time(now), command_id, device_id, _sql_time(now - EXPIRE_AFTER))).rowcount == 1
+
+
 def expire(db: Store, now: datetime) -> None:
-    """Fail Telegram commands nobody took within EXPIRE_AFTER, and say so in the chat."""
-    cutoff_text = (now - EXPIRE_AFTER).strftime("%Y-%m-%d %H:%M:%S")
+    """Fail Telegram commands nobody took within EXPIRE_AFTER, or took without reporting within RUN_LIMIT,
+    and say so in the chat."""
     rows = db.conn.execute(
-        """SELECT c.id, c.text, d.name FROM commands c LEFT JOIN devices d ON d.id = c.device_id
-           WHERE c.source = 'telegram' AND c.status = 'proposed' AND c.created_at < ?""", (cutoff_text,)).fetchall()
+        """SELECT c.id, c.text, c.claimed_at, d.name FROM commands c LEFT JOIN devices d ON d.id = c.device_id
+           WHERE c.source = 'telegram' AND c.status = 'proposed'
+           AND ((c.claimed_at IS NULL AND c.created_at < ?) OR c.claimed_at < ?)""",
+        (_sql_time(now - EXPIRE_AFTER), _sql_time(now - RUN_LIMIT))).fetchall()
     for row in rows:
         name = row["name"] or "the machine"
-        if db.set_command_outcome(row["id"], "failed", f"no answer from {name}"):
-            tell(db, f"No answer from {esc(name)}, so this expired: {esc(row['text'])}")
+        if row["claimed_at"] is None:
+            detail, message = f"no answer from {name}", f"No answer from {esc(name)}, so this expired"
+        else:
+            detail, message = f"no result from {name}", f"No result from {esc(name)} for"
+        if db.set_command_outcome(row["id"], "failed", detail):
+            tell(db, f"{message}: {esc(row['text'])}")

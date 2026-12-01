@@ -339,6 +339,7 @@ def _v13_remote(conn: sqlite3.Connection) -> None:
     """Remote mode (M6 part 2b): which devices take commands from Telegram, and where a command came from."""
     conn.execute("ALTER TABLE devices ADD COLUMN remote_on INTEGER NOT NULL DEFAULT 0")
     conn.execute("ALTER TABLE commands ADD COLUMN source TEXT NOT NULL DEFAULT 'bar'")
+    conn.execute("ALTER TABLE commands ADD COLUMN claimed_at TEXT")  # a remote command its machine began to run
 
 
 MIGRATIONS: list[Migration] = [

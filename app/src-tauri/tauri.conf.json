@@ -21,6 +21,20 @@
         "minHeight": 600,
         "center": true,
         "visible": false
+      },
+      {
+        "label": "bar",
+        "title": "Pocket Assistant bar",
+        "url": "index.html#/bar",
+        "width": 420,
+        "height": 320,
+        "visible": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false
       }
     ],
     "security": {

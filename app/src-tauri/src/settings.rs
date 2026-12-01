@@ -28,6 +28,52 @@ pub fn connection_names(debug: bool) -> (&'static str, &'static str) {
     if debug { ("app-dev.json", "device-key-dev") } else { ("app.json", "device-key") }
 }
 
+pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Space";
+
+#[derive(Serialize, Deserialize)]
+struct SavedHotkey {
+    hotkey: String,
+}
+
+/// The hotkey file name: its own file (forgetting the engine must not reset it), and debug builds get their own.
+pub fn hotkey_file_name(debug: bool) -> &'static str {
+    if debug { "hotkey-dev.json" } else { "hotkey.json" }
+}
+
+/// The saved combo, or the default when there is none or the file isn't ours.
+pub fn load_hotkey(file: &Path) -> String {
+    std::fs::read_to_string(file)
+        .ok()
+        .and_then(|text| serde_json::from_str::<SavedHotkey>(&text).ok())
+        .map_or_else(|| DEFAULT_HOTKEY.to_string(), |saved| saved.hotkey)
+}
+
+pub fn save_hotkey(file: &Path, combo: &str) -> Result<(), String> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("Can't create {}: {e}", dir.display()))?;
+    }
+    let text = serde_json::to_string(&SavedHotkey { hotkey: combo.to_string() }).expect("hotkey serializes");
+    std::fs::write(file, text).map_err(|e| format!("Can't write {}: {e}", file.display()))
+}
+
+/// A hotkey needs at least one modifier: a bare key would steal ordinary typing everywhere.
+pub fn parse_hotkey(combo: &str) -> Result<tauri_plugin_global_shortcut::Shortcut, String> {
+    let shortcut: tauri_plugin_global_shortcut::Shortcut =
+        combo.trim().parse().map_err(|e| format!("Not a valid hotkey ({e}). Try something like Ctrl+Alt+Space"))?;
+    if shortcut.mods.is_empty() {
+        return Err("A hotkey needs Ctrl, Alt, Shift or Win plus a key".to_string());
+    }
+    Ok(shortcut)
+}
+
+/// Top-left of a bar of `bar` size in the bottom-right of a work area, `margin` px from its edges;
+/// never above or left of the work area's own top-left.
+pub fn bar_position(area_pos: (i32, i32), area_size: (u32, u32), bar: (u32, u32), margin: i32) -> (i32, i32) {
+    let x = area_pos.0 + area_size.0 as i32 - bar.0 as i32 - margin;
+    let y = area_pos.1 + area_size.1 as i32 - bar.1 as i32 - margin;
+    (x.max(area_pos.0), y.max(area_pos.1))
+}
+
 /// The saved address, or None when there is none or the file isn't ours.
 pub fn load_address(file: &Path) -> Option<String> {
     let saved: Saved = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
@@ -184,5 +230,34 @@ mod tests {
             std::fs::write(dir.join(n), b"x").unwrap();
         }
         assert_eq!(latest_backup_date(&dir), Some("2026-11-27".to_string()));
+    }
+
+    #[test]
+    fn the_hotkey_defaults_then_is_saved() {
+        let file = scratch().join("hotkey.json");
+        assert_eq!(load_hotkey(&file), "Ctrl+Alt+Space");
+        save_hotkey(&file, "Ctrl+Shift+K").unwrap();
+        assert_eq!(load_hotkey(&file), "Ctrl+Shift+K");
+        std::fs::write(&file, "not json").unwrap();
+        assert_eq!(load_hotkey(&file), "Ctrl+Alt+Space");
+    }
+
+    #[test]
+    fn only_a_modifier_plus_key_combo_is_a_hotkey() {
+        assert!(parse_hotkey("Ctrl+Alt+Space").is_ok());
+        assert!(parse_hotkey(" ctrl+shift+k ").is_ok());
+        for c in ["", "Space", "K", "Ctrl+", "Ctrl+Alt", "Ctrl+Banana", "Ctrl+Alt+Space+K"] {
+            assert!(parse_hotkey(c).is_err(), "{c}");
+        }
+    }
+
+    #[test]
+    fn the_bar_sits_bottom_right_with_a_margin() {
+        // a 1920x1040 work area at (0,0) (taskbar below), a 420x320 bar, 12 px margin
+        assert_eq!(bar_position((0, 0), (1920, 1040), (420, 320), 12), (1488, 708));
+        // a second monitor to the left keeps its own origin
+        assert_eq!(bar_position((-1920, 0), (1920, 1040), (420, 320), 12), (-432, 708));
+        // a work area smaller than the bar never goes off its top-left
+        assert_eq!(bar_position((100, 50), (200, 100), (420, 320), 12), (100, 50));
     }
 }

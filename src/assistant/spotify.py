@@ -31,6 +31,7 @@ SCOPES = "user-modify-playback-state user-read-playback-state playlist-read-priv
 SIGN_IN_LASTS = timedelta(days=182)  # the refresh token's 6 months; refreshing doesn't extend it
 URI = re.compile(r"spotify:(track|playlist):[A-Za-z0-9]{22}")
 DEVICE_POLLS = 10  # once a second: the app may still be starting
+PLAY_DEADLINE_S = 12  # the whole of play(), well inside the bar's 20 s, so music never starts after it gave up
 MAX_PLAYLISTS = 200
 TIMEOUT_S = 10
 
@@ -48,7 +49,7 @@ def valid_uri(uri: str) -> bool:
 
 
 def _request(method: str, url: str, *, form: dict | None = None, body: dict | None = None,
-             token: str | None = None, opener=urllib.request.urlopen) -> dict | None:
+             token: str | None = None, opener=urllib.request.urlopen, timeout: float = TIMEOUT_S) -> dict | None:
     headers = {}
     data = None
     if form is not None:
@@ -60,7 +61,7 @@ def _request(method: str, url: str, *, form: dict | None = None, body: dict | No
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
     error: SpotifyError
     try:
-        with opener(request, timeout=TIMEOUT_S) as response:  # noqa: S310 - fixed https Spotify URLs
+        with opener(request, timeout=timeout) as response:  # noqa: S310 - fixed https Spotify URLs
             raw = response.read()
             return json.loads(raw) if raw else None
     except urllib.error.HTTPError as e:
@@ -106,10 +107,19 @@ def finish_login(client_id: str, pasted: str, verifier: str, state: str, *, open
 class Spotify:
     def __init__(self, client_id: str, load_refresh: Callable[[], str], save_refresh: Callable[[str], object], *,
                  opener=urllib.request.urlopen, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-                 sleep: Callable[[float], None] = time.sleep) -> None:
+                 sleep: Callable[[float], None] = time.sleep, monotonic: Callable[[], float] = time.monotonic) -> None:
         self.client_id, self.load_refresh, self.save_refresh = client_id, load_refresh, save_refresh
-        self.opener, self.clock, self.sleep = opener, clock, sleep
+        self.opener, self.clock, self.sleep, self.monotonic = opener, clock, sleep, monotonic
+        self._deadline: float | None = None  # set during play(): every request fits in what's left
         self._access: tuple[str, datetime] | None = None
+
+    def _timeout(self) -> float:
+        if self._deadline is None:
+            return TIMEOUT_S
+        left = self._deadline - self.monotonic()
+        if left <= 0:
+            raise SpotifyError("no_device")
+        return min(TIMEOUT_S, left)
 
     def _token(self) -> str:
         if self._access and self.clock() < self._access[1]:
@@ -118,7 +128,7 @@ class Spotify:
             refresh = self.load_refresh()
         except SecretError:
             raise SpotifyError("not_signed_in") from None
-        reply = _request("POST", TOKEN, opener=self.opener, form={
+        reply = _request("POST", TOKEN, opener=self.opener, timeout=self._timeout(), form={
             "grant_type": "refresh_token", "refresh_token": refresh, "client_id": self.client_id}) or {}
         if "access_token" not in reply:
             raise SpotifyError("refused")
@@ -132,7 +142,8 @@ class Spotify:
         url = API + path + (f"?{urlencode(params, quote_via=quote)}" if params else "")
         for attempt in (1, 2):
             try:
-                return _request(method, url, body=body, token=self._token(), opener=self.opener)
+                token = self._token()
+                return _request(method, url, body=body, token=token, opener=self.opener, timeout=self._timeout())
             except SpotifyError as err:
                 if attempt == 1 and getattr(err, "status", None) == 401:
                     self._access = None  # revoked early: one fresh token, then give up
@@ -178,18 +189,28 @@ class Spotify:
         device's name. Waits up to DEVICE_POLLS seconds for the Spotify app to appear."""
         if not valid_uri(uri):
             raise SpotifyError("refused")
-        device = None
+        self._deadline = self.monotonic() + PLAY_DEADLINE_S
+        try:
+            device = self._wait_for(device_name)
+            body = {"context_uri": uri} if uri.startswith("spotify:playlist:") else {"uris": [uri]}
+            self._api("PUT", "/me/player/play", {"device_id": device["id"]}, body)
+            return device["name"]
+        finally:
+            self._deadline = None
+
+    def _wait_for(self, device_name: str) -> dict:
+        """The device named like this computer. Only when it never shows up, the only open computer:
+        another computer already in the list must not win while this one's app is still starting."""
+        computers: list[dict] = []
         for poll in range(DEVICE_POLLS):
             found = (self._api("GET", "/me/player/devices") or {}).get("devices") or []
             named = [d for d in found if d.get("id") and d.get("name", "").casefold() == device_name.casefold()]
+            if named:
+                return named[0]
             computers = [d for d in found if d.get("id") and d.get("type", "").casefold() == "computer"]
-            device = named[0] if named else computers[0] if len(computers) == 1 else None
-            if device:
+            if poll == DEVICE_POLLS - 1 or self.monotonic() + 1 >= self._deadline:
                 break
-            if poll < DEVICE_POLLS - 1:
-                self.sleep(1)
-        if device is None:
-            raise SpotifyError("no_device")
-        body = {"context_uri": uri} if uri.startswith("spotify:playlist:") else {"uris": [uri]}
-        self._api("PUT", "/me/player/play", {"device_id": device["id"]}, body)
-        return device["name"]
+            self.sleep(1)
+        if len(computers) == 1:
+            return computers[0]
+        raise SpotifyError("no_device")

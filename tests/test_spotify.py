@@ -26,6 +26,7 @@ class FakeHttp:
         self.answers, self.requests = answers, []
 
     def __call__(self, request, timeout):
+        self.timeouts = getattr(self, "timeouts", []) + [timeout]
         parts = urlsplit(request.full_url)
         self.requests.append((request.get_method(), request.full_url, request.data, dict(request.header_items())))
         answer = self.answers[(request.get_method(), parts.path)]
@@ -219,3 +220,27 @@ def test_errors_never_carry_tokens(code, kind):
         client(http).find("x")
     assert err.value.kind == kind and REFRESH not in str(err.value) and "access-1" not in str(err.value)
     assert err.value.__suppress_context__
+
+
+def test_the_other_computer_is_not_chosen_while_this_one_starts():  # final review 1
+    http = FakeHttp({("POST", "/api/token"): TOKEN_OK,
+                     ("GET", "/v1/me/player/devices"): [devices(("DESKTOP-PC", "Computer")),
+                                                         devices(("DESKTOP-PC", "Computer"), ("LAPTOP-X", "Computer"))],
+                     ("PUT", "/v1/me/player/play"): None})
+    assert client(http).play(TRACK, "LAPTOP-X") == "LAPTOP-X"
+
+
+def test_the_wait_has_one_deadline_and_requests_never_outlast_it():  # final review 2
+    now = [0.0]
+
+    def sleep(seconds):
+        now[0] += seconds + 2  # a slow Spotify: every poll costs 3 s in all
+
+    http = FakeHttp({("POST", "/api/token"): TOKEN_OK, ("GET", "/v1/me/player/devices"): devices()})
+    s = Spotify(CLIENT, lambda: REFRESH, lambda t: None, opener=http, sleep=sleep, monotonic=lambda: now[0],
+                clock=lambda: datetime(2026, 12, 1, tzinfo=timezone.utc))
+    with pytest.raises(SpotifyError) as err:
+        s.play(TRACK, "LAPTOP-X")
+    assert err.value.kind == "no_device"
+    assert now[0] <= spotify.PLAY_DEADLINE_S + 3 and len(http.calls("GET", "/v1/me/player/devices")) < spotify.DEVICE_POLLS
+    assert all(t <= spotify.PLAY_DEADLINE_S for t in http.timeouts)

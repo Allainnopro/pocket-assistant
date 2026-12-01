@@ -73,11 +73,19 @@ test("Telegram without a token says how to save one", async () => {
 
 test("Pair shows the code to send the bot", async () => {
   const { calls } = render(withTelegram({ paired: false, blocked: false, token_saved: true }),
-    { "/api/telegram/pair": { code: "482913", expires_at: "2026-11-03T03:10:00+00:00" } })
+    { "/api/telegram/pair": { code: "482913", expires_at: "2099-11-03T03:10:00+00:00" } })
   fireEvent.click(within(await telegramRow()).getByRole("button", { name: "Pair" }))
   expect(await screen.findByText("/start 482913")).toBeInTheDocument()
   expect(screen.getByText(/until 10:10/)).toBeInTheDocument() // 03:10 UTC is 10:10 in HCMC
   expect(calls.some((c) => c.method === "POST" && new URL(c.url).pathname === "/api/telegram/pair")).toBe(true)
+})
+
+test("an expired code gives the Pair button back", async () => {
+  render(withTelegram({ paired: false, blocked: false, token_saved: true }),
+    { "/api/telegram/pair": { code: "482913", expires_at: "2020-01-01T00:00:00+00:00" } })
+  fireEvent.click(within(await telegramRow()).getByRole("button", { name: "Pair" }))
+  expect(await within(await telegramRow()).findByRole("button", { name: "Pair" })).toBeInTheDocument()
+  expect(screen.queryByText("/start 482913")).toBeNull()
 })
 
 test("paired shows Unpair, which posts and refetches settings", async () => {

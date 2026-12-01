@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import re
 import secrets
 import threading
@@ -19,11 +20,12 @@ from typing import Callable
 
 from .. import notify
 from ..costs import local_period
-from ..notify import TelegramError, esc, link, split
+from ..notify import TelegramError, defang, esc, link, split
 from ..store import Store
 from .api_deps import ApiContext, sender_name, today_in_hcmc
 from .api_emails import URGENT_SQL, urgent_since
 from .api_opportunities import OPEN, ROW_COLUMNS
+from .logs import LOGGER_NAME
 
 CODE_TTL = timedelta(minutes=10)
 MAX_TRIES = 5
@@ -32,11 +34,13 @@ HASH_KEY, EXPIRES_KEY, TRIES_KEY = "telegram_code_hash", "telegram_code_expires_
 BUTTONS = ["/today", "/deadlines", "/urgent", "/status"]
 NOT_PAIRED = "That code didn't work. Make a new one in the dashboard: Settings → Telegram → Pair."
 HINT = "Try /today, /deadlines, /urgent or /status."
+FLAGGED = "(flagged email: it tried to instruct the AI; see the dashboard)"
 DEADLINE_DAYS = 7
 MAX_URGENT = 20
 POLL_TIMEOUT_S = 50
 BACKOFF_START, BACKOFF_MAX = timedelta(seconds=5), timedelta(minutes=5)
 
+log = logging.getLogger(LOGGER_NAME)
 Reply = Callable[[int, str, "list[str] | None"], None]
 
 
@@ -108,13 +112,18 @@ def _deadlines(store: Store, ctx: ApiContext, now_utc: datetime) -> list[str]:
 
 
 def urgent_lines(rows) -> list[str]:
-    """Sender name and subject only: never the body, never an address."""
-    return [f"• <b>{esc(sender_name(r['sender'], r['sender_domain']))}</b>: {esc(r['subject'])}" for r in rows]
+    """Sender name and subject only: never the body, never an address. Both are the sender's own
+    words, so they can't become links; a mail that tried to instruct the AI shows no words at all."""
+    def line(r) -> str:
+        if r["injection_flag"]:
+            return f"• {FLAGGED}"
+        return f"• <b>{esc(defang(sender_name(r['sender'], r['sender_domain'])))}</b>: {esc(defang(r['subject']))}"
+    return [line(r) for r in rows]
 
 
 def _urgent(store: Store, ctx: ApiContext, now_utc: datetime) -> list[str]:
     rows = store.conn.execute(
-        f"SELECT m.sender, m.sender_domain, m.subject FROM mail_items m WHERE {URGENT_SQL} "
+        f"SELECT m.sender, m.sender_domain, m.subject, m.injection_flag FROM mail_items m WHERE {URGENT_SQL} "
         f"ORDER BY m.received_at DESC LIMIT {MAX_URGENT}", {"urgent_since": urgent_since(ctx.clock)}).fetchall()
     if not rows:
         return ["No urgent emails."]
@@ -185,7 +194,9 @@ class TelegramBot(threading.Thread):
                     if err.kind == "blocked":
                         self.store.set_state(BLOCKED_KEY, "1")
                     elif err.kind != "bad_request":
-                        raise
+                        raise  # network trouble: this update is handled again (at least once)
+                except Exception as exc:  # a bug or a strange update must not stop the bot, or come back
+                    log.error(f"telegram update skipped: {type(exc).__name__}")
                 self.store.set_state(OFFSET_KEY, str(upd["update_id"]))
         except TelegramError as err:
             wait = self.backoff
@@ -209,7 +220,13 @@ class TelegramBot(threading.Thread):
             except TelegramError:
                 pass  # the menu is a nicety; the poll loop reports real trouble
             while not self.ctx.stop.is_set():
-                self.ctx.stop.wait(self.poll_once())
+                try:
+                    wait = self.poll_once()
+                except Exception as exc:  # a locked database, a bug: report it, wait, try again
+                    log.error(f"telegram bot error: {type(exc).__name__}")
+                    self.ctx.bus.report("telegram", "bot_error")
+                    wait = BACKOFF_MAX.total_seconds()
+                self.ctx.stop.wait(wait)
         finally:
             if own:
                 self.store.close()

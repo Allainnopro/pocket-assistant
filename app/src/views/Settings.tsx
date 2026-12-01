@@ -73,12 +73,16 @@ function TelegramStatus({ telegram }: { telegram: TelegramState }) {
     onSuccess: () => { pair.reset(); void queryClient.invalidateQueries({ queryKey: keys.settings }) },
     onError: () => toast("Couldn't unpair. Try again.", "alert"),
   })
-  const waiting = Boolean(pair.data) && !telegram.paired
-  useEffect(() => {  // while a code is out, look for the pairing every few seconds
+  const code = pair.data && Date.parse(pair.data.expires_at) > Date.now() ? pair.data : null
+  const waiting = code !== null && !telegram.paired
+  useEffect(() => {  // while a code is out, look for the pairing every few seconds; drop it once it expires
     if (!waiting) return
-    const timer = setInterval(() => void queryClient.invalidateQueries({ queryKey: keys.settings }), PAIR_POLL_MS)
+    const timer = setInterval(() => {
+      if (Date.parse(code.expires_at) <= Date.now()) pair.reset()
+      else void queryClient.invalidateQueries({ queryKey: keys.settings })
+    }, PAIR_POLL_MS)
     return () => clearInterval(timer)
-  }, [waiting, queryClient])
+  }, [waiting, code, pair, queryClient])
   if (!telegram.token_saved) return needsFix("No bot token yet", "on the VM, as pocket: assistant set-key telegram (see deploy/README.md)")
   const unpairButton = <Button size="sm" variant="outline" disabled={unpair.isPending} onClick={() => unpair.mutate()}>Unpair</Button>
   if (telegram.blocked) {
@@ -91,10 +95,10 @@ function TelegramStatus({ telegram }: { telegram: TelegramState }) {
     )
   }
   if (telegram.paired) return <>{ok("Paired")}{unpairButton}</>
-  if (pair.data) {
+  if (code) {
     return (
       <span className="text-xs text-mist-2">
-        Send <code className="text-mist">/start {pair.data.code}</code> to your bot, until {clock(pair.data.expires_at)}
+        Send <code className="text-mist">/start {code.code}</code> to your bot, until {clock(code.expires_at)}
       </span>
     )
   }

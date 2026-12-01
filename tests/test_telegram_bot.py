@@ -151,3 +151,49 @@ def test_a_blocked_bot_is_remembered(api):
 
     bot.TelegramBot(api.ctx, "123:x", call=blocked, store=api.store).poll_once()
     assert api.store.get_state(bot.BLOCKED_KEY) == "1"
+
+
+def test_a_failing_update_is_skipped_not_fatal(api, monkeypatch):  # final review 1
+    pair(api)
+    calls = []
+
+    def broken(update, *a, **kw):
+        calls.append(update["update_id"])
+        raise ValueError("bug")
+
+    monkeypatch.setattr(bot, "handle", broken)
+    poller = bot.TelegramBot(api.ctx, "123:x", call=FakeApi([update("/x", uid=8)]), store=api.store)
+    assert poller.poll_once() == 0
+    assert api.store.get_state(bot.OFFSET_KEY) == "8" and calls == [8]
+
+
+def test_the_loop_survives_an_unexpected_error_and_reports_it(api, monkeypatch):  # final review 1
+    def boom():
+        api.ctx.stop.set()  # one round only
+        raise RuntimeError("database is locked")
+
+    poller = bot.TelegramBot(api.ctx, "123:x", call=FakeApi(), store=api.store)
+    monkeypatch.setattr(poller, "poll_once", boom)
+    poller.run()  # returns instead of raising
+    assert api.bus.problems()["telegram"]["problem"] == "bot_error"
+
+
+def test_email_domains_and_handles_cannot_become_links(api):  # final review 2
+    pair(api)
+    add_mail(api.store, "m1", subject="Verify now: paypa1-login.com or DM @support_uni",
+             sender="Help @desk <a@b.com>", domain="b.com")
+    api.store.conn.execute("UPDATE mail_items SET rule_urgent = 1, received_at = '2026-11-02T08:00:00+00:00'")
+    api.store.conn.commit()
+    text = run(api, "/urgent")[0][1]
+    assert "paypa1-login.com" not in text and "@support_uni" not in text
+    assert "paypa1-login.⁠com" in text and "@⁠support_uni" in text
+
+
+def test_flagged_mail_never_shows_its_subject(api):  # final review 3
+    pair(api)
+    add_mail(api.store, "m1", subject="URGENT claim your prize", sender="X <x@y.com>", domain="y.com")
+    api.store.conn.execute("UPDATE mail_items SET ai_urgent = 1, injection_flag = 1, "
+                           "received_at = '2026-11-02T08:00:00+00:00'")
+    api.store.conn.commit()
+    text = run(api, "/urgent")[0][1]
+    assert "claim your prize" not in text and bot.FLAGGED in text

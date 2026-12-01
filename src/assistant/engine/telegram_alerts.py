@@ -30,7 +30,8 @@ QUIET_FROM, QUIET_UNTIL = 23, 7  # local hours: deadlines wait, urgent emails do
 def pending(store: Store, cfg: Config, now_utc: datetime) -> tuple[list, list]:
     """(urgent emails, due deadlines) not alerted yet."""
     emails = store.conn.execute(
-        f"""SELECT m.message_id, m.sender, m.sender_domain, m.subject FROM mail_items m WHERE {URGENT_SQL}
+        f"""SELECT m.message_id, m.sender, m.sender_domain, m.subject, m.injection_flag FROM mail_items m
+            WHERE {URGENT_SQL}
             AND NOT EXISTS (SELECT 1 FROM telegram_alerts a WHERE a.kind = 'email' AND a.ref = m.message_id)
             ORDER BY m.received_at""", {"urgent_since": urgent_since(lambda: now_utc)}).fetchall()
     local = now_utc.astimezone(TIMEZONE)

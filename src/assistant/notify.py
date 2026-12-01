@@ -89,6 +89,14 @@ def esc(text: str) -> str:
     return html.escape(text, quote=True)
 
 
+def defang(text: str) -> str:
+    """Telegram links bare domains, emails and @handles in any message text, so a word joiner
+    (U+2060, invisible) goes after their dots and @: for text an email's sender chose."""
+    from .extraction import LINK_LIKE
+
+    return LINK_LIKE.sub(lambda m: m[0].replace(".", ".⁠").replace("@", "@⁠"), text)
+
+
 def _host(url: str) -> str | None:
     """The punycode host of a safe http(s) link, or None."""
     if len(url) > MAX_URL or re.search(r'[\s"<>]', url):

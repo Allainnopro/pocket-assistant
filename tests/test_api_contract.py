@@ -25,7 +25,7 @@ SPEC_ROUTES = {  # spec section 5; Telegram pairing came with M6 part 2a under /
     ("get", "/api/events"), ("post", "/api/pair"),
     ("get", "/api/devices"), ("delete", "/api/devices/{device_id}"),
     ("post", "/api/commands"), ("get", "/api/commands"), ("post", "/api/commands/{command_id}/outcome"),
-    ("post", "/api/telegram/pair"), ("post", "/api/telegram/unpair"), ("post", "/api/spotify/play"),
+    ("post", "/api/telegram/pair"), ("post", "/api/telegram/unpair"), ("post", "/api/spotify/play"), ("post", "/api/remote"),
     ("get", "/api/backup/latest"), ("get", "/api/profile/text"), ("put", "/api/profile/text"),  # M5
     ("get", "/api/profile"), ("put", "/api/profile"),
 }

@@ -1026,6 +1026,44 @@
           }
         }
       }
+    },
+    "/api/remote": {
+      "post": {
+        "summary": "Remote Mode",
+        "operationId": "remote_mode_api_remote_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1149,6 +1187,11 @@
               }
             ],
             "title": "Detail"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "bar"
           }
         },
         "type": "object",
@@ -2547,6 +2590,32 @@
           "say"
         ],
         "title": "Proposed"
+      },
+      "RemoteIn": {
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "on"
+        ],
+        "title": "RemoteIn"
+      },
+      "RemoteOut": {
+        "properties": {
+          "device_id": {
+            "type": "integer",
+            "title": "Device Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "device_id"
+        ],
+        "title": "RemoteOut"
       },
       "Rescored": {
         "properties": {

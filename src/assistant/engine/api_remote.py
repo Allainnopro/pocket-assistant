@@ -1,0 +1,27 @@
+"""A machine tells the engine whether it is in remote mode (switched on at the machine itself)."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel
+
+from .api_deps import Authorized, Db
+from .remote import set_remote
+
+router = APIRouter()
+
+
+class RemoteIn(BaseModel):
+    on: bool
+
+
+class RemoteOut(BaseModel):
+    device_id: int
+
+
+@router.post("/api/remote")
+def remote_mode(body: RemoteIn, who: Authorized, db: Db) -> RemoteOut:
+    if who.device_id is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only a paired machine has a remote mode.")
+    set_remote(db, who.device_id, body.on)
+    return RemoteOut(device_id=who.device_id)

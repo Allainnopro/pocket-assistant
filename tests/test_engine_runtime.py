@@ -88,7 +88,7 @@ def drain(q):
 def test_one_engine_run_checks_mail_then_extracts_it(tmp_path, logger):
     engine, gmail, events = engine_for(write_config(tmp_path), logger)
     try:
-        assert engine.scheduler.tick() == ["sweep", "check_mail", "extract", "backup", "telegram_alerts", "profile_watch"]
+        assert engine.scheduler.tick() == ["sweep", "check_mail", "extract", "backup", "telegram_alerts", "remote_expiry", "profile_watch"]
         assert engine.scheduler.tick() == []
     finally:
         engine.close()
@@ -575,7 +575,7 @@ def test_dev_engine_never_opens_gmail_even_with_a_saved_password(tmp_path, logge
         ran += engine.scheduler.tick()
     finally:
         engine.close()
-    assert opened == [] and "sweep" in ran and not {"check_mail", "extract", "telegram_alerts"} & set(ran)
+    assert opened == [] and "sweep" in ran and not {"check_mail", "extract", "telegram_alerts", "remote_expiry"} & set(ran)
 
 
 def test_dev_run_builds_no_vault_llm(tmp_path, monkeypatch):

@@ -19,6 +19,12 @@ const AUTOSTART_ARG: &str = "--autostart";
 const KEY_SERVICE: &str = "pocket-assistant-app";
 const BAR: &str = "bar";
 const BAR_MARGIN: i32 = 12;
+/// Showing the bar can fire a spurious blur; a blur this soon after showing is ignored.
+const BAR_BLUR_GRACE: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// When the bar was last shown.
+#[derive(Default)]
+struct BarShownAt(Mutex<Option<std::time::Instant>>);
 
 /// Why the hotkey isn't registered (taken by another app, say); None when it is. Settings shows it.
 #[derive(Default)]
@@ -167,6 +173,7 @@ fn show_bar(app: &AppHandle) {
         );
         let _ = bar.set_position(PhysicalPosition::new(x, y));
     }
+    *app.state::<BarShownAt>().0.lock().expect("bar shown lock") = Some(std::time::Instant::now());
     let _ = bar.show();
     let _ = bar.set_focus();
 }
@@ -291,6 +298,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(HotkeyError::default())
+        .manage(BarShownAt::default())
         // the size and place are remembered; whether it was shown is not (an autostart stays in the tray)
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::all().difference(StateFlags::VISIBLE)).build())
         .invoke_handler(tauri::generate_handler![
@@ -320,7 +328,16 @@ pub fn run() {
                 }
                 // the bar goes away when the owner clicks elsewhere
                 tauri::WindowEvent::Focused(false) if window.label() == BAR => {
-                    let _ = window.hide();
+                    let just_shown = window
+                        .app_handle()
+                        .state::<BarShownAt>()
+                        .0
+                        .lock()
+                        .expect("bar shown lock")
+                        .is_some_and(|at| at.elapsed() < BAR_BLUR_GRACE);
+                    if !just_shown {
+                        let _ = window.hide();
+                    }
                 }
                 _ => {}
             }

@@ -18,6 +18,8 @@ const CHECK_MS = 15000 // while it's up: notice within 15 s if it stops
 /** The gates in front of the dashboard: a launch password, then an engine that answers. */
 export function App({ children }: { children: ReactNode }) {
   const { password } = useAuth()
+  // the bar window signs itself in and must work while the engine is down, so the gates don't apply to it
+  if (window.location.hash.startsWith("#/bar")) return children
   if (!password) return <Login />
   return <EngineGate>{children}</EngineGate>
 }

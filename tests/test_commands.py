@@ -84,3 +84,17 @@ def test_text_over_500_raises():
 
 def test_command_not_essential():
     assert costs.is_essential("command") is False
+
+
+def test_schema_args_lists_every_field():
+    from assistant.commands import _schema
+    schema = _schema()
+    args = schema["properties"]["args"]
+    props = (schema["$defs"][args["$ref"].split("/")[-1]] if "$ref" in args else args)["properties"]
+    assert set(props) == {"query", "url", "name", "folder", "action", "left", "right", "minimise_all"}
+
+
+def test_nulls_for_unused_fields_parse():
+    nulls = dict.fromkeys(["query", "url", "name", "folder", "action", "left", "right", "minimise_all"])
+    p = parse_command(reply("play_youtube", {**nulls, "query": "lofi"}))
+    assert (p.tool, p.args, p.tier) == ("play_youtube", {"query": "lofi"}, "harmless")

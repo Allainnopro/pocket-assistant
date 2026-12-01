@@ -99,9 +99,24 @@ TOOLS: dict[str, Tool] = {
 }
 
 
+class ReplyArgs(BaseModel):
+    """Flat union of every tool's arguments. Structured outputs close every object, so a
+    free-form dict would be an empty object; each field is nullable and unused ones are null."""
+    model_config = ConfigDict(extra="forbid")
+
+    query: str | None = Field(default=None, description="play_youtube, web_search, find_file")
+    url: str | None = Field(default=None, description="open_website")
+    name: str | None = Field(default=None, description="open_app, close_app")
+    folder: str | None = Field(default=None, description="open_folder")
+    action: str | None = Field(default=None, description="media: play_pause, next, previous, volume_up, volume_down, mute")
+    left: str | None = Field(default=None, description="arrange_windows: app on the left")
+    right: str | None = Field(default=None, description="arrange_windows: app on the right")
+    minimise_all: bool | None = Field(default=None, description="arrange_windows: true to minimise everything")
+
+
 class CommandReply(BaseModel):
     tool: str | None = Field(description="One tool name from the table, or null if none fits")
-    args: dict = Field(description="Arguments for the tool; empty when tool is null")
+    args: ReplyArgs = Field(description="Arguments for the tool; null for every field the tool does not use")
     say: str = Field(description="A short line for the owner: what you do, or why nothing fits")
 
     @field_validator("say")
@@ -156,7 +171,7 @@ def parse_command(text: str) -> Proposal:
         tool = TOOLS.get(reply.tool)
         if tool is None:
             raise ValueError(f"unknown tool {reply.tool!r}")
-        args = tool.args.model_validate(reply.args)
+        args = tool.args.model_validate(reply.args.model_dump(exclude_none=True))
     except ValidationError as err:
         raise ValueError(f"invalid command reply: {err}") from err
     return Proposal(reply.tool, args.model_dump(exclude_defaults=True), tool.tier, reply.say)

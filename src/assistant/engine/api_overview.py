@@ -193,6 +193,10 @@ class AnthropicConnection(BaseModel):
     key_saved: bool
 
 
+class YouTubeConnection(BaseModel):
+    key_saved: bool
+
+
 class TelegramConnection(BaseModel):
     paired: bool
 
@@ -200,6 +204,7 @@ class TelegramConnection(BaseModel):
 class Connections(BaseModel):
     gmail: GmailConnection
     anthropic: AnthropicConnection
+    youtube: YouTubeConnection
     telegram: TelegramConnection
 
 
@@ -224,11 +229,11 @@ class Settings(BaseModel):
     profile_path: str
 
 
-def _key_saved() -> bool:
+def _key_saved(kind: str = "anthropic") -> bool:
     from ..vault import load
 
     try:
-        load("anthropic")
+        load(kind)
     except SecretError:
         return False
     return True
@@ -245,6 +250,7 @@ def settings(_: Authorized, ctx: Ctx, db: Db) -> Settings:
             gmail=GmailConnection(address=ctx.cfg.gmail_address, signed_in=signed_in,
                                   last_ok_check_at=db.get_state("last_ok_check_at")),
             anthropic=AnthropicConnection(key_saved=_key_saved()),
+            youtube=YouTubeConnection(key_saved=_key_saved("youtube")),
             telegram=TelegramConnection(paired=db.get_state("telegram_chat_id") is not None)),
         caps=Caps(monthly_soft_usd=ctx.cfg.llm.caps.monthly_soft_usd, daily_usd=ctx.cfg.llm.caps.daily_usd),
         for_you_min_score=ctx.cfg.dashboard.for_you_min_score,

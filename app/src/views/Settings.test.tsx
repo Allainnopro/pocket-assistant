@@ -1,8 +1,9 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, expect, test, vi } from "vitest"
+import { afterEach, expect, test, vi, type Mock } from "vitest"
 import { keys } from "@/api/keys"
 import { engine, renderApp } from "@/test/renderApp"
+import { inTheApp } from "@/test/tauri"
 
 type Settings = Record<string, unknown>
 function settings(gmail: Record<string, unknown> = {}, more: Settings = {}): Settings {
@@ -10,6 +11,7 @@ function settings(gmail: Record<string, unknown> = {}, more: Settings = {}): Set
     connections: {
       gmail: { address: "me@gmail.com", signed_in: true, last_ok_check_at: "2026-11-17T14:42:00+00:00", ...gmail },
       anthropic: { key_saved: true },
+      youtube: { key_saved: true },
       telegram: { paired: false },
     },
     caps: { monthly_soft_usd: 5, daily_usd: 1 },
@@ -39,7 +41,10 @@ function render(data: Settings, answers: Record<string, unknown> = {}) {
   }))
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  delete (window as { __TAURI__?: unknown }).__TAURI__
+})
 
 test("Gmail shows signed in", async () => {
   render(settings())
@@ -318,4 +323,137 @@ test("a form save refreshes a clean raw box", async () => {
   const box = await editor()
   await user.type(screen.getByLabelText("Blocked sender domains"), "junk.test{Enter}")
   await waitFor(() => expect(box.value).toBe('drop_sender_domains = ["junk.test"]\n'), { timeout: 3000 })
+})
+
+test("YouTube shows key saved, or the command to save one", async () => {
+  const { unmount } = render(settings())
+  const saved = (await screen.findByText("YouTube")).closest("[data-connection]") as HTMLElement
+  expect(within(saved).getByText("Key saved")).toBeInTheDocument()
+  unmount()
+  render(settings({}, { connections: { gmail: { address: "me@gmail.com", signed_in: true, last_ok_check_at: null }, anthropic: { key_saved: true }, youtube: { key_saved: false }, telegram: { paired: false } } }))
+  const missing = (await screen.findByText("YouTube")).closest("[data-connection]") as HTMLElement
+  expect(within(missing).getByText("No key yet").closest("[data-severity]")).toHaveClass("text-alert")
+  expect(within(missing).getByText("on the VM, as pocket: assistant set-key youtube (see deploy/README.md)")).toBeInTheDocument()
+})
+
+// --- desktop agent: hotkey and app list (Tauri commands) ---
+let invoke: Mock<(cmd: string, args?: Record<string, unknown>) => Promise<unknown>>
+let hotkey: string
+let startupError: string | null
+let setResult: string | null // an error text, or null for success
+
+function inApp() {
+  hotkey = "Ctrl+Alt+Space"
+  startupError = null
+  setResult = null
+  invoke = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+    if (cmd === "get_hotkey") return hotkey
+    if (cmd === "hotkey_error") return startupError
+    if (cmd === "set_hotkey") {
+      if (setResult) throw setResult
+      hotkey = args?.combo as string
+      return undefined
+    }
+    if (cmd === "refresh_apps") return 42
+    throw new Error(`unexpected ${cmd}`)
+  })
+  inTheApp(invoke)
+}
+const desktop = async () => (await screen.findByText("Hotkey")).closest("[data-desktop-row]") as HTMLElement
+const recorderName = /Press the new combo/
+
+test("the hotkey row shows the current combo", async () => {
+  inApp()
+  render(settings())
+  expect(await within(await desktop()).findByText("Ctrl+Alt+Space")).toBeInTheDocument()
+})
+
+test("recording a new combo calls set_hotkey and shows it", async () => {
+  inApp()
+  const user = userEvent.setup()
+  render(settings())
+  const row = await desktop()
+  await user.click(await within(row).findByRole("button", { name: "Change" }))
+  const recorder = within(row).getByRole("button", { name: recorderName })
+  expect(recorder).toHaveAttribute("aria-pressed", "true")
+  fireEvent.keyDown(recorder, { key: "Control", code: "ControlLeft", ctrlKey: true }) // a lone modifier records nothing
+  expect(invoke).not.toHaveBeenCalledWith("set_hotkey", expect.anything())
+  fireEvent.keyDown(recorder, { key: "k", code: "KeyK", ctrlKey: true, shiftKey: true })
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_hotkey", { combo: "Ctrl+Shift+K" }))
+  expect(await within(row).findByText("Ctrl+Shift+K")).toBeInTheDocument()
+  expect(within(row).queryByRole("button", { name: recorderName })).toBeNull()
+})
+
+test("a refused combo shows the error text and keeps the old one", async () => {
+  inApp()
+  setResult = "A hotkey needs Ctrl, Alt, Shift or Win plus a key"
+  const user = userEvent.setup()
+  render(settings())
+  const row = await desktop()
+  await user.click(await within(row).findByRole("button", { name: "Change" }))
+  fireEvent.keyDown(within(row).getByRole("button", { name: recorderName }), { key: "k", code: "KeyK" })
+  expect(await screen.findByText(setResult)).toBeInTheDocument()
+  expect(within(row).getByText("Ctrl+Alt+Space")).toBeInTheDocument()
+})
+
+test("Escape while recording cancels without changing anything", async () => {
+  inApp()
+  const user = userEvent.setup()
+  render(settings())
+  const row = await desktop()
+  await user.click(await within(row).findByRole("button", { name: "Change" }))
+  fireEvent.keyDown(within(row).getByRole("button", { name: recorderName }), { key: "Escape", code: "Escape" })
+  expect(within(row).queryByRole("button", { name: recorderName })).toBeNull()
+  expect(invoke).not.toHaveBeenCalledWith("set_hotkey", expect.anything())
+})
+
+test("a hotkey that failed to register at startup is shown as an alert", async () => {
+  inApp()
+  startupError = "Ctrl+Alt+Space is taken by another program"
+  render(settings())
+  const alert = (await screen.findByText(startupError)).closest("[data-severity]")
+  expect(alert).toHaveClass("text-alert")
+})
+
+test("Refresh app list shows how many apps it found", async () => {
+  inApp()
+  const user = userEvent.setup()
+  render(settings())
+  await user.click(await screen.findByRole("button", { name: "Refresh app list" }))
+  expect(await screen.findByText("42 apps found")).toBeInTheDocument()
+  expect(invoke).toHaveBeenCalledWith("refresh_apps", undefined)
+})
+
+test("outside the desktop app the hotkey and app list say where to set them", async () => {
+  render(settings())
+  expect(await screen.findByText("Set in the desktop app, on each computer.")).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Change" })).toBeNull()
+  expect(screen.queryByRole("button", { name: "Refresh app list" })).toBeNull()
+})
+
+// --- command history ---
+const ROWS = [
+  { id: 2, created_at: "2026-11-30 17:30:00", device_id: 1, text: "play Để Ai Cần", tool: "play_youtube", args: { query: "Để Ai Cần" }, tier: "harmless", status: "ok", detail: "" },
+  { id: 1, created_at: "2026-11-29 02:05:00", device_id: 1, text: "close notepad", tool: "close_app", args: { name: "notepad" }, tier: "change", status: "cancelled", detail: null },
+  { id: 0, created_at: "2026-11-28 09:00:00", device_id: 1, text: "what is the weather", tool: null, args: null, tier: null, status: "none", detail: null },
+]
+
+test("history lists text, tool, outcome and time, newest first", async () => {
+  render(settings(), { "/api/commands": ROWS })
+  const list = (await screen.findByText("Command history")).closest("section") as HTMLElement
+  const rows = await within(list).findAllByRole("listitem")
+  expect(rows).toHaveLength(3)
+  expect(within(rows[0]).getByText("play Để Ai Cần")).toBeInTheDocument()
+  expect(within(rows[0]).getByText("play_youtube")).toBeInTheDocument()
+  expect(within(rows[0]).getByText("ok")).toBeInTheDocument()
+  expect(within(rows[0]).getByText(/Tue 1 Dec · 00:30/)).toBeInTheDocument() // 17:30 UTC is 00:30 next day in HCMC
+  expect(within(rows[1]).getByText("close notepad")).toBeInTheDocument()
+  expect(within(rows[1]).getByText("cancelled")).toBeInTheDocument()
+  expect(within(rows[2]).getByText("no tool")).toBeInTheDocument()
+})
+
+test("history asks for 50 rows and has an empty state", async () => {
+  const { calls } = render(settings(), { "/api/commands": [] })
+  expect(await screen.findByText("No commands yet.")).toBeInTheDocument()
+  expect(calls.some((c) => new URL(c.url).searchParams.get("limit") === "50")).toBe(true)
 })

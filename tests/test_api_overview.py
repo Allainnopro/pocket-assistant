@@ -158,3 +158,13 @@ def test_todays_needs_action_rows_leave_out_grey_kinds_unless_urgent(api):
     api.store.conn.commit()
     needs = {n["message_id"]: (n["kind"], n["urgent"]) for n in api.get("/api/today")["needs_action"]}
     assert needs == {"course": ("study", False), "promo-urgent": ("promo", True)}
+
+
+def test_settings_report_the_youtube_key_as_set_or_not_without_revealing_it(api, vault):
+    from assistant.vault import save
+
+    assert api.get("/api/settings")["connections"]["youtube"] == {"key_saved": False}
+    key = "AIza" + "y" * 35
+    save("youtube", key)
+    assert api.get("/api/settings")["connections"]["youtube"] == {"key_saved": True}
+    assert "yyyy" not in api.client.get("/api/settings", headers=bearer(PASSWORD)).text

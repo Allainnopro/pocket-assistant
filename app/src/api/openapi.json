@@ -1092,6 +1092,9 @@
           "anthropic": {
             "$ref": "#/components/schemas/AnthropicConnection"
           },
+          "youtube": {
+            "$ref": "#/components/schemas/YouTubeConnection"
+          },
           "telegram": {
             "$ref": "#/components/schemas/TelegramConnection"
           }
@@ -1100,6 +1103,7 @@
         "required": [
           "gmail",
           "anthropic",
+          "youtube",
           "telegram"
         ],
         "title": "Connections"
@@ -2853,6 +2857,19 @@
           "by_source"
         ],
         "title": "Week"
+      },
+      "YouTubeConnection": {
+        "properties": {
+          "key_saved": {
+            "type": "boolean",
+            "title": "Key Saved"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key_saved"
+        ],
+        "title": "YouTubeConnection"
       }
     }
   }

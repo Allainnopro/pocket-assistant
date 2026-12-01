@@ -5,6 +5,8 @@ import { useAuth } from "@/api/auth"
 import { unwrap } from "@/api/client"
 import { keys } from "@/api/keys"
 import { useOnline } from "@/api/online"
+import { CommandHistory } from "@/components/CommandHistory"
+import { DesktopAgent } from "@/components/DesktopAgent"
 import { LoadError } from "@/components/EmptyState"
 import { ProfileForm } from "@/components/profile/ProfileForm"
 import { toast } from "@/components/Toast"
@@ -82,7 +84,7 @@ export function Settings() {
     onError: () => toast("Couldn't rescore. Try again.", "alert"),
   })
   if (!data) return isError ? <LoadError retry={refetch} /> : null
-  const { gmail, anthropic, telegram } = data.connections
+  const { gmail, anthropic, youtube, telegram } = data.connections
 
   return (
     <div className="h-full overflow-y-auto px-8 py-7">
@@ -97,9 +99,22 @@ export function Settings() {
           <Connection name="Anthropic" style={step(3)}>
             {anthropic.key_saved ? ok("Key saved") : needsFix("No key yet", "on the VM, as pocket: assistant set-key anthropic (see deploy/README.md)")}
           </Connection>
+          <Connection name="YouTube" detail="Finds the exact video for play commands" style={step(4)}>
+            {youtube.key_saved ? ok("Key saved") : needsFix("No key yet", "on the VM, as pocket: assistant set-key youtube (see deploy/README.md)")}
+          </Connection>
           <Connection name="Telegram" style={step(4)}>
             {telegram.paired ? ok("Paired") : <span className="text-mist-2">Arrives with Telegram</span>}
           </Connection>
+        </section>
+
+        <section className={section}>
+          <h2 className={heading} style={step(3)}>Desktop agent</h2>
+          <DesktopAgent style={step} />
+        </section>
+
+        <section className={section}>
+          <h2 className={heading} style={step(3)}>Command history</h2>
+          <CommandHistory />
         </section>
 
         <section className={section}>

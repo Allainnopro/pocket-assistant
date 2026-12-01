@@ -15,7 +15,7 @@ import { inTheApp } from "@/test/tauri"
 import { App } from "./App"
 
 const settings = {
-  connections: { gmail: { address: "me@gmail.com", signed_in: true, last_ok_check_at: null }, anthropic: { key_saved: true }, telegram: { paired: false } },
+  connections: { gmail: { address: "me@gmail.com", signed_in: true, last_ok_check_at: null }, anthropic: { key_saved: true }, youtube: { key_saved: true }, telegram: { paired: false } },
   caps: { monthly_soft_usd: 5, daily_usd: 1 }, for_you_min_score: 60, profile_path: "profile.toml",
   profile: { level: "student", interests: [], open_to: [], home: "Ho Chi Minh City", remote_ok: "yes" },
 }

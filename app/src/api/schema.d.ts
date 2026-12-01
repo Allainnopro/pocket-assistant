@@ -429,6 +429,7 @@ export interface components {
         Connections: {
             gmail: components["schemas"]["GmailConnection"];
             anthropic: components["schemas"]["AnthropicConnection"];
+            youtube: components["schemas"]["YouTubeConnection"];
             telegram: components["schemas"]["TelegramConnection"];
         };
         /** Counts */
@@ -988,6 +989,11 @@ export interface components {
             by_source: {
                 [key: string]: number;
             };
+        };
+        /** YouTubeConnection */
+        YouTubeConnection: {
+            /** Key Saved */
+            key_saved: boolean;
         };
     };
     responses: never;

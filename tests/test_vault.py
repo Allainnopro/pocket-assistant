@@ -170,3 +170,11 @@ def test_a_telegram_token_is_stored_and_never_shows_its_ending(vault):
 
 def test_redact_hides_telegram_tokens():
     assert TELEGRAM_TOKEN not in redact(f"failed for bot{TELEGRAM_TOKEN}/getUpdates")
+
+
+def test_a_spotify_refresh_token_is_stored_without_showing_its_ending(vault):
+    token = "AQ" + "Ab_-9" * 26
+    assert save("spotify", token) == ""
+    assert load("spotify") == token
+    with pytest.raises(SecretError):
+        save("spotify", "short")

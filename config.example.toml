@@ -66,3 +66,8 @@ for_you_min_score = 60
 # hackathon_words = ["Example Jam"]                # hackathons you follow, by name, in subjects
 # promo_domains = ["newsletter.example.com"]       # newsletters and tool vendors
 # accounts_domains = ["notify.example.com"]        # a service's own sign-in and account mail
+
+[spotify]
+# Lets "play ... on spotify" start the song (Spotify Premium). Create an app at
+# https://developer.spotify.com/dashboard, paste its Client ID here, then run `assistant spotify login`.
+# client_id = "0123456789abcdef0123456789abcdef"

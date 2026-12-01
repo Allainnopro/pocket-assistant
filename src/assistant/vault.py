@@ -76,6 +76,15 @@ SECRETS = {
         where="Telegram -> @BotFather -> /newbot (or /token for an existing bot)",
         shows_ending=False,
     ),
+    "spotify": SecretKind(
+        entry="spotify-refresh-token",
+        label="Spotify sign-in",
+        shape=re.compile(r"[A-Za-z0-9_-]{50,500}"),
+        wrong_kinds={},
+        looks_like="come from `assistant spotify login`",
+        where="`assistant spotify login` on the engine",
+        shows_ending=False,
+    ),
 }
 # Anything that starts like any Anthropic or Google API secret, however short: redact errs wide
 REDACT = re.compile(r"sk-ant-[A-Za-z0-9_-]*")

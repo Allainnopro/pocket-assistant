@@ -24,6 +24,7 @@ ENGINE_KEYS = {"extract_workers"}
 API_KEYS = {"port", "tailnet_host", "tailnet_login"}
 BACKUP_KEYS = {"keeper_device"}
 DASHBOARD_KEYS = {"for_you_min_score"}
+SPOTIFY_KEYS = {"client_id"}
 KINDS_KEYS = {field.name for field in fields(KindSenders)}
 TAILNET_HOST = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net")
 
@@ -63,6 +64,11 @@ class BackupConfig:
 
 
 @dataclass(frozen=True)
+class SpotifyConfig:
+    client_id: str = ""  # the owner's Spotify developer app; empty: Spotify only opens the search
+
+
+@dataclass(frozen=True)
 class DashboardConfig:
     for_you_min_score: int = 60
 
@@ -82,6 +88,7 @@ class Config:
     backup: BackupConfig = field(default_factory=BackupConfig)
     gmail_address: str = ""  # lower case; empty until set: `stats` and `list` work without it
     kinds: KindSenders = field(default_factory=KindSenders)  # the owner's own senders for email kinds
+    spotify: SpotifyConfig = field(default_factory=SpotifyConfig)
 
 
 def load_config(path: str | Path = "config.toml") -> Config:
@@ -118,6 +125,7 @@ def load_config(path: str | Path = "config.toml") -> Config:
         backup=_backup(raw.get("backup", {})),
         gmail_address=_gmail_address(gmail.get("address", "")),
         kinds=_kinds(raw.get("kinds", {})),
+        spotify=_spotify(raw.get("spotify", {})),
     )
 
 
@@ -170,6 +178,15 @@ def _dashboard(section: dict) -> DashboardConfig:
     if isinstance(score, bool) or not isinstance(score, int) or not 0 <= score <= 200:
         raise ConfigError("[dashboard] for_you_min_score must be a whole number from 0 to 200, e.g. 60")
     return DashboardConfig(for_you_min_score=score)
+
+
+def _spotify(section: dict) -> SpotifyConfig:
+    _known_keys("spotify", section, SPOTIFY_KEYS)
+    client_id = section.get("client_id", "")
+    if not isinstance(client_id, str) or (client_id and not re.fullmatch(r"[0-9a-f]{32}", client_id)):
+        raise ConfigError("[spotify] client_id must be the 32-character Client ID from your app at "
+                          "developer.spotify.com/dashboard")
+    return SpotifyConfig(client_id=client_id)
 
 
 # Plain ASCII, no spaces or line breaks: IMAP's LOGIN sends the address unquoted

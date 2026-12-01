@@ -409,6 +409,7 @@ pub fn open_found(index: usize) -> Result<(), String> {
 #[derive(Clone, Debug)]
 struct Win {
     hwnd: isize,
+    pid: u32,
     exe: String,
     title: String,
 }
@@ -603,7 +604,7 @@ fn list_windows() -> Vec<Win> {
             if pid == std::process::id() {
                 return None;
             }
-            Some(Win { hwnd: hwnd.0 as isize, exe: exe_of_process(pid)?, title })
+            Some(Win { hwnd: hwnd.0 as isize, pid, exe: exe_of_process(pid)?, title })
         }
     }
     let mut out: Vec<Win> = Vec::new();
@@ -675,29 +676,44 @@ fn resolve_targets(tool: &str, args: &Value, wins: &[Win]) -> Result<Vec<Win>, S
     }
 }
 
-/// The previewed set, with the tool+args it was made for.
-type Preview = Mutex<Option<(String, Vec<Win>)>>;
+/// The previewed set, with the tool+args it was made for and when.
+type Preview = Mutex<Option<(String, std::time::Instant, Vec<Win>)>>;
 static PREVIEW: Preview = Mutex::new(None);
+const PREVIEW_TTL: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn preview_key(tool: &str, args: &Value) -> String {
-    format!("{tool}\n{args}")
+    format!("{tool}
+{args}")
 }
 
-/// Takes the stored preview for exactly this tool+args (one confirm allows one run), and checks that every
-/// previewed window is still there with the same exe and title (a reused handle would differ).
-fn take_preview(store: &Preview, key: &str, fresh: &[Win]) -> Result<Vec<Win>, String> {
-    let (stored_key, set) = store.lock().expect("preview lock").take().ok_or("Nothing was confirmed; ask again")?;
+/// Takes the stored preview for exactly this tool+args (one confirm allows one run), no older than a minute, and
+/// checks each previewed window is still the same one: same handle, process id and exe. Titles are not compared:
+/// they change all the time (songs, tabs) while the window stays the same.
+fn take_preview(store: &Preview, key: &str, fresh: &[Win], now: std::time::Instant) -> Result<Vec<Win>, String> {
+    let (stored_key, at, set) = store.lock().expect("preview lock").take().ok_or("Nothing was confirmed; ask again")?;
     if stored_key != key {
         return Err("This is not what was confirmed; ask again".to_string());
     }
-    if set.iter().any(|w| !fresh.iter().any(|f| f.hwnd == w.hwnd && f.exe == w.exe && f.title == w.title)) {
+    if now.saturating_duration_since(at) > PREVIEW_TTL {
+        return Err("The confirmation expired; ask again".to_string());
+    }
+    if set.iter().any(|w| !fresh.iter().any(|f| f.hwnd == w.hwnd && f.pid == w.pid && f.exe == w.exe)) {
         return Err("The windows changed since you confirmed; ask again".to_string());
     }
     Ok(set)
 }
 
+/// Disarms any earlier preview first, so a failed preview can never leave an older confirm usable.
+fn preview_into(store: &Preview, tool: &str, args: &Value, wins: &[Win], now: std::time::Instant) -> Result<String, String> {
+    *store.lock().expect("preview lock") = None;
+    let set = resolve_targets(tool, args, wins)?;
+    let shown = titles(set.iter());
+    *store.lock().expect("preview lock") = Some((preview_key(tool, args), now, set));
+    Ok(shown)
+}
+
 fn confirmed_targets(tool: &str, args: &Value) -> Result<Vec<Win>, String> {
-    take_preview(&PREVIEW, &preview_key(tool, args), &list_windows())
+    take_preview(&PREVIEW, &preview_key(tool, args), &list_windows(), std::time::Instant::now())
 }
 
 fn close_app(args: &Value) -> Result<String, String> {
@@ -726,10 +742,7 @@ fn arrange_windows(args: &Value) -> Result<String, String> {
 /// only on this set, so the confirm row and the action cannot differ.
 #[tauri::command(async)]
 pub fn preview_tool(tool: String, args: Value) -> Result<String, String> {
-    let set = resolve_targets(&tool, &args, &list_windows())?;
-    let shown = titles(set.iter());
-    *PREVIEW.lock().expect("preview lock") = Some((preview_key(&tool, &args), set));
-    Ok(shown)
+    preview_into(&PREVIEW, &tool, &args, &list_windows(), std::time::Instant::now())
 }
 
 #[cfg(test)]
@@ -829,7 +842,7 @@ mod tests {
     }
 
     fn win(hwnd: isize, exe: &str, title: &str) -> Win {
-        Win { hwnd, exe: exe.to_string(), title: title.to_string() }
+        Win { hwnd, pid: hwnd as u32 * 10, exe: exe.to_string(), title: title.to_string() }
     }
 
     fn entry(name: &str, dir: bool) -> Entry {
@@ -963,23 +976,53 @@ mod tests {
         let args = json!({"name": "spotify"});
         let key = preview_key("close_app", &args);
         let store: Preview = Mutex::new(None);
+        let now = std::time::Instant::now();
+        let arm = || {
+            preview_into(&store, "close_app", &args, &wins, now).unwrap();
+        };
 
-        let set = resolve_targets("close_app", &args, &wins).unwrap();
-        assert_eq!(set.iter().map(|w| w.hwnd).collect::<Vec<_>>(), [1]);
-        *store.lock().unwrap() = Some((key.clone(), set));
-        let acted = take_preview(&store, &key, &wins).unwrap();
+        arm();
+        let acted = take_preview(&store, &key, &wins, now).unwrap();
         assert_eq!(acted.iter().map(|w| w.hwnd).collect::<Vec<_>>(), [1], "action == preview");
-        assert!(take_preview(&store, &key, &wins).is_err(), "one confirm, one run");
-        assert!(take_preview(&store, &key, &wins).unwrap_err().contains("confirmed"));
+        assert!(take_preview(&store, &key, &wins, now).unwrap_err().contains("confirmed"), "one confirm, one run");
 
-        let changed = [win(1, "Spotify.exe", "another song"), wins[1].clone()];
-        *store.lock().unwrap() = Some((key.clone(), resolve_targets("close_app", &args, &wins).unwrap()));
-        assert!(take_preview(&store, &key, &changed).unwrap_err().contains("changed"), "renamed window");
-        let reused = [win(1, "notepad.exe", "song")];
-        *store.lock().unwrap() = Some((key.clone(), resolve_targets("close_app", &args, &wins).unwrap()));
-        assert!(take_preview(&store, &key, &reused).is_err(), "handle reused by another app");
-        *store.lock().unwrap() = Some((key.clone(), resolve_targets("close_app", &args, &wins).unwrap()));
-        assert!(take_preview(&store, &preview_key("close_app", &json!({"name": "code"})), &wins).is_err(), "other args");
+        arm();
+        let renamed = [win(1, "Spotify.exe", "another song"), wins[1].clone()];
+        assert!(take_preview(&store, &key, &renamed, now).is_ok(), "a renamed window is still the same window");
+        arm();
+        let other_pid = [Win { pid: 999, ..wins[0].clone() }];
+        assert!(take_preview(&store, &key, &other_pid, now).unwrap_err().contains("changed"), "same handle, different process");
+        arm();
+        let other_exe = [win(1, "notepad.exe", "song")];
+        assert!(take_preview(&store, &key, &other_exe, now).unwrap_err().contains("changed"), "same handle, different exe");
+        arm();
+        assert!(take_preview(&store, &key, &wins[1..], now).is_err(), "window gone");
+        arm();
+        assert!(take_preview(&store, &preview_key("close_app", &json!({"name": "code"})), &wins, now).is_err(), "other args");
+    }
+
+    #[test]
+    fn a_failed_preview_disarms_the_old_one() {
+        let wins = [win(1, "Spotify.exe", "song")];
+        let (a, b) = (json!({"name": "spotify"}), json!({"name": "nothing open"}));
+        let store: Preview = Mutex::new(None);
+        let now = std::time::Instant::now();
+        preview_into(&store, "close_app", &a, &wins, now).unwrap();
+        assert!(preview_into(&store, "close_app", &b, &wins, now).is_err());
+        assert!(take_preview(&store, &preview_key("close_app", &a), &wins, now).is_err());
+    }
+
+    #[test]
+    fn a_preview_expires_after_a_minute() {
+        let wins = [win(1, "Spotify.exe", "song")];
+        let args = json!({"name": "spotify"});
+        let key = preview_key("close_app", &args);
+        let store: Preview = Mutex::new(None);
+        let t0 = std::time::Instant::now();
+        preview_into(&store, "close_app", &args, &wins, t0).unwrap();
+        assert!(take_preview(&store, &key, &wins, t0 + std::time::Duration::from_secs(59)).is_ok());
+        preview_into(&store, "close_app", &args, &wins, t0).unwrap();
+        assert!(take_preview(&store, &key, &wins, t0 + std::time::Duration::from_secs(61)).unwrap_err().contains("expired"));
     }
 
     #[test]

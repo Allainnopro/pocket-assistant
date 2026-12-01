@@ -26,6 +26,7 @@ from .api_deps import ApiContext, sender_name, today_in_hcmc
 from .api_emails import URGENT_SQL, urgent_since
 from .api_opportunities import OPEN, ROW_COLUMNS
 from .api_spotify import spotify_state
+from .remote import queue_remote
 from .logs import LOGGER_NAME
 
 CODE_TTL = timedelta(minutes=10)
@@ -34,7 +35,7 @@ CHAT_KEY, OFFSET_KEY, BLOCKED_KEY = "telegram_chat_id", "telegram_offset", "tele
 HASH_KEY, EXPIRES_KEY, TRIES_KEY = "telegram_code_hash", "telegram_code_expires_at", "telegram_code_tries"
 BUTTONS = ["/today", "/deadlines", "/urgent", "/status"]
 NOT_PAIRED = "That code didn't work. Make a new one in the dashboard: Settings → Telegram → Pair."
-HINT = "Try /today, /deadlines, /urgent or /status."
+HINT = "Try /today, /deadlines, /urgent or /status, or tell me what to do on your laptop (remote mode)."
 FLAGGED = "(flagged email: it tried to instruct the AI; see the dashboard)"
 DEADLINE_DAYS = 7
 MAX_URGENT = 20
@@ -165,7 +166,13 @@ def handle(update: dict, store: Store, ctx: ApiContext, reply: Reply, now_utc: d
     if str(chat_id) != paired:
         return  # Review Focus 1: no reply, no state change
     command = text.split()[0].split("@")[0].lower() if text else ""
-    for part in COMMANDS[command](store, ctx, now_utc) if command in COMMANDS else [HINT]:
+    if command in COMMANDS:
+        parts = COMMANDS[command](store, ctx, now_utc)
+    elif text and not text.startswith("/"):
+        parts = [esc(queue_remote(store, ctx, text))]  # remote mode: the laptop runs it, if switched on there
+    else:
+        parts = [HINT]
+    for part in parts:
         reply(chat_id, part, BUTTONS)
 
 

@@ -266,7 +266,12 @@ fn open_app(name: &str) -> Result<String, String> {
         let names: Vec<String> = apps.iter().map(|(n, _)| n.clone()).collect();
         apps[match_app(name, &names)?].clone()
     };
-    tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|e| format!("Couldn't start {label}: {e}"))?;
+    // open_path checks the file exists, which a shell:AppsFolder target never does; open_url passes it to the shell as is
+    let opened = match path.to_str().filter(|p| p.starts_with(r"shell:AppsFolder\")) {
+        Some(target) => tauri_plugin_opener::open_url(target, None::<&str>),
+        None => tauri_plugin_opener::open_path(&path, None::<&str>),
+    };
+    opened.map_err(|e| format!("Couldn't start {label}: {e}"))?;
     Ok(format!("Opened {label}"))
 }
 

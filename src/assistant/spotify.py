@@ -33,6 +33,11 @@ URI = re.compile(r"spotify:(track|playlist):[A-Za-z0-9]{22}")
 DEVICE_POLLS = 10  # once a second: the app may still be starting
 PLAY_DEADLINE_S = 12  # the whole of play(), well inside the bar's 20 s, so music never starts after it gave up
 MAX_PLAYLISTS = 200
+SEARCH_LIMIT = 10  # Spotify's maximum for development-mode apps; ranks better than asking for 1
+# Words that mark another version of a song: skipped unless the owner's own words ask for them
+VERSION_WORDS = re.compile(
+    r"\b(karaoke|covers?|nightcore|sped[ -]?up|slowed|reverb|remix(?:ed)?|live|instrumental|acoustic|tribute|"
+    r"8d|mashup|backing|lo-?fi|made (?:popular|famous)|originally perf\w*|in the style of)\b", re.IGNORECASE)
 TIMEOUT_S = 10
 
 Kind = Literal["not_signed_in", "expired", "network", "refused", "no_device", "not_found", "rate_limited"]
@@ -163,13 +168,31 @@ class Spotify:
     def _search(self, query: str, kind: str) -> tuple[str, str] | None:
         if not query.strip():
             return None
+        if kind == "track":
+            return self._track(query)
         found = (self._api("GET", "/search", {"q": query, "type": kind, "limit": 1}) or {}).get(kind + "s") or {}
         for item in found.get("items") or []:
             if item and valid_uri(item.get("uri", "")):
-                if kind == "track" and item.get("artists"):
-                    return item["uri"], f"{item.get('name', '')} by {item['artists'][0].get('name', '')}"
                 return item["uri"], item.get("name", "")
         return None
+
+    def _tracks(self, q: str) -> list[dict]:
+        found = (self._api("GET", "/search", {"q": q, "type": "track", "limit": SEARCH_LIMIT}) or {}).get("tracks") or {}
+        return [t for t in found.get("items") or [] if t and valid_uri(t.get("uri", ""))]
+
+    def _track(self, query: str) -> tuple[str, str] | None:
+        """The original song, not a karaoke, cover, sped-up or nightcore version, unless the words ask for one.
+        "Title by Artist" searches with Spotify's field filters first; a title that only contains "by"
+        ("Stand by Me") finds no such artist and falls back to the plain words."""
+        title, artist = query, None
+        split = re.fullmatch(r"(.+?)\s+by\s+(.+)", query.strip(), re.IGNORECASE)
+        if split:
+            title, artist = split[1].strip(), split[2].strip()
+            best = _best_track(self._tracks(f"track:{title} artist:{artist}"), query, title, artist)
+            if best:
+                return best
+        return _best_track(self._tracks(query), query, query if artist is None else title, None,
+                           allow_any_artist=True)
 
     def _own_playlist(self, name: str) -> tuple[str, str] | None:
         wanted = fold(name)
@@ -214,3 +237,30 @@ class Spotify:
         if len(computers) == 1:
             return computers[0]
         raise SpotifyError("no_device")
+
+
+def _best_track(tracks: list[dict], query: str, title: str, artist: str | None, *,
+                allow_any_artist: bool = False) -> tuple[str, str] | None:
+    """Spotify's order, re-ranked: the named artist, then no unasked-for version words, then the asked-for
+    ones, then the exact title, then an album or single over a compilation. With an artist named, other artists don't count."""
+    asked = {w.lower() for w in VERSION_WORDS.findall(query)}
+
+    def artists(t: dict) -> list[str]:
+        return [a.get("name", "") for a in t.get("artists") or []]
+
+    def rank(pair: tuple[int, dict]) -> tuple:
+        index, t = pair
+        words = f"{t.get('name', '')} {(t.get('album') or {}).get('name', '')} {' '.join(artists(t))}"
+        present = {w.lower() for w in VERSION_WORDS.findall(words)}
+        return (artist is not None and any(fold(artist) == fold(a) for a in artists(t)),
+                not present - asked, asked <= present, fold(t.get("name", "")) == fold(title),
+                (t.get("album") or {}).get("album_type") != "compilation", -index)
+
+    candidates = list(enumerate(tracks))
+    if artist is not None and not allow_any_artist:
+        candidates = [(i, t) for i, t in candidates if any(fold(artist) == fold(a) for a in artists(t))]
+    if not candidates:
+        return None
+    best = max(candidates, key=rank)[1]
+    names = artists(best)
+    return best["uri"], f"{best.get('name', '')} by {names[0]}" if names else best.get("name", "")

@@ -27,7 +27,7 @@ The owner wants a Jarvis-like assistant; email and the radar were only the first
 | D4 | **The bar sits bottom-right**, growing up from the taskbar beside where the mascot will live (mockup option B). Rejected: centre (Spotlight-style), slim top pill. | Feels like talking to her; stays out of the middle of the work. |
 | D5 | **Approach A: the engine understands, the laptop acts.** The bar sends the text to the engine on the VM; Haiku turns it into one tool call; the laptop runs it. Rejected: the laptop calling Claude directly (second key, outside the ledger), patterns only (not Jarvis-like). | One cost ledger and caps; keys stay on the VM; Telegram reuses the same path. |
 | D6 | **The first tool set is §4's table** (owner: "everything looks like what I would do in my first week"). | |
-| D7 | **Hotkey `Ctrl+Alt+Space`**, changeable in Settings. *(My call: `Alt+Space` clashes with PowerToys Run and the window menu; `Ctrl+Space` with input-language switching for Vietnamese typing.)* | |
+| D7 | **Hotkey `Ctrl+Alt+J`** (was `Ctrl+Alt+Space`, see §13 item 14), changeable in Settings. *(My call: `Alt+Space` clashes with PowerToys Run and the window menu; `Ctrl+Space` with input-language switching for Vietnamese typing.)* | |
 
 ## 3. Approaches
 
@@ -172,3 +172,5 @@ Ctrl+Alt+Space → bar window (Tauri, transparent, always on top, bottom-right)
 10. **Esc or blur cancels an in-flight command.**
 11. **Long searches and previews run asynchronously,** so `find_file` cannot freeze the UI, and the search deadline is checked inside the directory loop.
 12. **`commands.llm_call_id` is unused for now:** `CallResult` does not expose the ledger id, so the column stays empty.
+13. **Store apps join the app list:** Microsoft Store apps (Notepad, Calculator, Store Spotify) have no `.lnk` in the Start Menu folders, so the scan also reads the Apps folder and adds entries whose id is a real app id (`Family_publisher!App`), opened through `shell:AppsFolder\<app id>`. A shortcut wins over a Store entry with the same name. Found live: `open notepad` failed before this.
+14. **Default hotkey `Ctrl+Alt+J`:** the Claude desktop app already registers `Ctrl+Alt+Space` for its own quick-entry bar, so ours failed on any machine with Claude installed. A combo saved in Settings still wins.

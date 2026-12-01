@@ -243,7 +243,7 @@ The desktop agent adds the command bar on the PC and laptop. The engine side is 
    `sudo -u pocket /opt/pocket-assistant/.venv/bin/assistant --config /var/lib/pocket-assistant/config.toml set-key youtube`
    To create the key (verify at set-up; Google's console changes): Google Cloud Console, then APIs & Services,
    enable "YouTube Data API v3", then Credentials, create an API key, and restrict it to that API.
-3. Rebuild and copy both viewer apps (PC and laptop). The bar's hotkey defaults to Ctrl+Alt+Space; change it
+3. Rebuild and copy both viewer apps (PC and laptop). The bar's hotkey defaults to Ctrl+Alt+J; change it
    per computer in Settings.
 
 ## Backups and restoring one

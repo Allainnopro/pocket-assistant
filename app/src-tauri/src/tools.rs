@@ -181,6 +181,63 @@ fn scan_lnks(dir: &Path, out: &mut Vec<(String, PathBuf)>, depth: usize) {
     }
 }
 
+/// A Store app from the Apps folder, opened through `shell:AppsFolder\<app id>`. Only real app ids
+/// (`Family_publisher!App`) qualify; desktop apps there are paths and come from shortcuts instead.
+fn store_app(name: &str, app_id: &str) -> Option<(String, PathBuf)> {
+    let safe = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '!');
+    let valid = app_id.matches('!').count() == 1 && app_id.chars().all(safe);
+    (valid && !name.trim().is_empty() && !is_uninstaller(name))
+        .then(|| (name.to_string(), PathBuf::from(format!(r"shell:AppsFolder\{app_id}"))))
+}
+
+/// Shortcuts first (they also map a name to its exe); Store apps fill in the names no shortcut has.
+fn merge_apps(mut lnks: Vec<(String, PathBuf)>, store: Vec<(String, PathBuf)>) -> Vec<(String, PathBuf)> {
+    for (name, path) in store {
+        if !lnks.iter().any(|(n, _)| n.eq_ignore_ascii_case(&name)) {
+            lnks.push((name, path));
+        }
+    }
+    lnks.sort_by_key(|(name, _)| name.to_lowercase());
+    lnks
+}
+
+fn scan_store_apps() -> Vec<(String, PathBuf)> {
+    use windows::Win32::System::Com::*;
+    use windows::Win32::UI::Shell::*;
+    let mut out = Vec::new();
+    // SAFETY: COM calls on interfaces created here; each returned string is copied, then freed once;
+    // COM is un-initialised only if this call initialised it.
+    unsafe {
+        let started = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let text = |item: &IShellItem, kind| {
+            let raw = item.GetDisplayName(kind).ok()?;
+            let s = raw.to_string().ok();
+            CoTaskMemFree(Some(raw.0 as *const _));
+            s
+        };
+        if let Ok(folder) = SHGetKnownFolderItem::<IShellItem>(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None) {
+            if let Ok(items) = folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) {
+                loop {
+                    let mut one = [None];
+                    let mut fetched = 0u32;
+                    // Next returns S_FALSE (still Ok) at the end, so the fetched count decides
+                    if items.Next(&mut one, Some(&mut fetched)).is_err() || fetched == 0 {
+                        break;
+                    }
+                    let Some(item) = one[0].take() else { break };
+                    if let (Some(name), Some(id)) = (text(&item, SIGDN_NORMALDISPLAY), text(&item, SIGDN_PARENTRELATIVEPARSING)) {
+                        out.extend(store_app(&name, &id));
+                    }
+                }
+            }
+        }
+        if started {
+            CoUninitialize();
+        }
+    }
+    out
+}
+
 fn scan_start_menu() -> Vec<(String, PathBuf)> {
     let mut found = Vec::new();
     for var in ["ProgramData", "APPDATA"] {
@@ -188,8 +245,7 @@ fn scan_start_menu() -> Vec<(String, PathBuf)> {
             scan_lnks(&Path::new(&base).join(r"Microsoft\Windows\Start Menu\Programs"), &mut found, 0);
         }
     }
-    found.sort_by_key(|(name, _)| name.to_lowercase());
-    found
+    merge_apps(found, scan_store_apps())
 }
 
 /// Rescans the Start Menu; returns how many shortcuts were found.
@@ -210,7 +266,12 @@ fn open_app(name: &str) -> Result<String, String> {
         let names: Vec<String> = apps.iter().map(|(n, _)| n.clone()).collect();
         apps[match_app(name, &names)?].clone()
     };
-    tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|e| format!("Couldn't start {label}: {e}"))?;
+    // open_path checks the file exists, which a shell:AppsFolder target never does; open_url passes it to the shell as is
+    let opened = match path.to_str().filter(|p| p.starts_with(r"shell:AppsFolder\")) {
+        Some(target) => tauri_plugin_opener::open_url(target, None::<&str>),
+        None => tauri_plugin_opener::open_path(&path, None::<&str>),
+    };
+    opened.map_err(|e| format!("Couldn't start {label}: {e}"))?;
     Ok(format!("Opened {label}"))
 }
 
@@ -807,6 +868,25 @@ mod tests {
     fn uninstallers_are_not_apps() {
         assert!(is_uninstaller("Uninstall Foo") && is_uninstaller("uninstall"));
         assert!(!is_uninstaller("Foo Uninstaller") && !is_uninstaller("Notepad"));
+    }
+
+    #[test]
+    fn store_apps_join_the_list_by_their_app_id_only() {
+        let (name, path) = store_app("Notepad", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App").unwrap();
+        assert_eq!((name.as_str(), path), ("Notepad", PathBuf::from(r"shell:AppsFolder\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App")));
+        // desktop apps in the Apps folder are paths, not app ids: those come from shortcuts instead
+        assert!(store_app("Notepad++", r"{6D809377-6AF0-444B-8957-A3773F02200E}\Notepad++\notepad++.exe").is_none());
+        assert!(store_app("Bad", "a!b!c").is_none());
+        assert!(store_app("Bad", "x!y & del z").is_none());
+        assert!(store_app("Uninstall Foo", "Foo_123!App").is_none());
+        assert!(store_app("", "Foo_123!App").is_none());
+
+        let lnks = vec![("Spotify".to_string(), PathBuf::from(r"C:\s\Spotify.lnk"))];
+        let store = vec![store_app("spotify", "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify").unwrap(), store_app("Notepad", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App").unwrap()];
+        let merged = merge_apps(lnks, store);
+        let names: Vec<&str> = merged.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["Notepad", "Spotify"], "a shortcut wins over a store entry of the same name");
+        assert_eq!(merged[1].1, PathBuf::from(r"C:\s\Spotify.lnk"));
     }
 
     #[test]

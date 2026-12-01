@@ -38,7 +38,8 @@ function devPassword(): Plugin {
 export default defineConfig({
   plugins: [react(), tailwindcss(), devPassword()],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
-  server: { port: 5173, strictPort: true },
+  // fs.allow: the bar's offline patterns import the platform list shared with the engine (outside app/)
+  server: { port: 5173, strictPort: true, fs: { allow: [".", "../src/assistant/platforms.json"] } },
   // css.include: let the token test read index.css (Vitest skips CSS otherwise, even with ?raw)
   test: { environment: "jsdom", setupFiles: ["./src/test-setup.ts"], css: { include: [/index\.css(\?|$)/] } },
 })

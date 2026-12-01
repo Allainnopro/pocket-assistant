@@ -58,7 +58,7 @@ class CommandRow(BaseModel):
 
 
 def _with_video_url(args: dict, say: str) -> tuple[dict, str]:
-    """play_youtube gets a direct watch link, or the search page and the reason why."""
+    """play on YouTube gets a direct watch link, or the search page and the reason why."""
     query = args["query"]
     try:
         video = find_video(query, load("youtube"))
@@ -87,7 +87,7 @@ def propose(body: CommandIn, who: Authorized, ctx: Ctx, db: Db) -> Proposed | Of
         return Offline(offline="error", say="The AI gave an unusable answer.")
     proposal = result.value
     args, say = proposal.args, proposal.say
-    if proposal.tool == "play_youtube":
+    if proposal.tool == "play" and args["platform"] == "youtube":
         args, say = _with_video_url(args, say)
     cid = db.add_command(device_id=who.device_id, text=body.text, tool=proposal.tool, args=args,
                          tier=proposal.tier, status="proposed" if proposal.tool else "none")

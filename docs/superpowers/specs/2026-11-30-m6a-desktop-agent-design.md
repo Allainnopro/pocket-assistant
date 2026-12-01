@@ -42,9 +42,9 @@ The owner wants a Jarvis-like assistant; email and the radar were only the first
 
 | Tool | Tier | What it does | Arguments (validated) |
 |---|---|---|---|
-| `play_youtube` | harmless | Engine finds the top video (Data API `search.list`, `type=video`, `maxResults=1`); laptop opens its watch URL | `query` (≤ 200 chars) |
+| `play` (was `play_youtube`) | harmless | On `youtube` (default) the engine finds the top video (Data API `search.list`, `type=video`, `maxResults=1`) and the laptop opens its watch URL; on `spotify` the laptop opens the Spotify app's search, or the website if the app isn't installed. See `2026-12-01-platforms-design.md` | `query` (≤ 200 chars), `platform` |
 | `open_website` | harmless | Opens a URL in the default browser | `url`: `http`/`https` only; a bare domain gets `https://` |
-| `web_search` | harmless | Opens `https://www.google.com/search?q=…` | `query` |
+| `search` (was `web_search`) | harmless | Opens the platform's search link from `src/assistant/platforms.json` (default `google`; also youtube, maps, translate, shopee, wikipedia, github) | `query`, `platform`, `to` (translate only) |
 | `open_app` | harmless | Starts an app found among the Start menu shortcuts (all-users and per-user Start Menu `.lnk` files) | `name`, matched on the laptop to a shortcut; no match → the bar says so |
 | `open_folder` | harmless | Opens a folder in File Explorer | `folder`: a known folder (Downloads, Documents, Desktop, Pictures, Music, Videos, the repo) or an absolute path that exists |
 | `find_file` | harmless | Shows up to 8 matching files in the bar; clicking one opens it | `query` (name words) |

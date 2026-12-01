@@ -81,8 +81,92 @@ fn encode_query(text: &str) -> String {
         .collect()
 }
 
-fn search_url(query: &str) -> String {
-    format!("https://www.google.com/search?q={}", encode_query(query))
+/// One entry of the shared platform list (`src/assistant/platforms.json`, also read by the engine and the bar).
+#[derive(serde::Deserialize)]
+struct Platform {
+    name: String,
+    label: String,
+    kinds: Vec<String>,
+    web: String,
+    app: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct PlatformList {
+    platforms: Vec<Platform>,
+}
+
+fn platforms() -> &'static [Platform] {
+    static LIST: std::sync::OnceLock<Vec<Platform>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| {
+        let raw = include_str!("../../../src/assistant/platforms.json");
+        serde_json::from_str::<PlatformList>(raw).expect("platforms.json is checked by tests").platforms
+    })
+}
+
+/// `en` or `pt-BR`: the only shape `to` may take, so it can go into a link unencoded.
+fn valid_language(code: &str) -> bool {
+    let b = code.as_bytes();
+    let lower = |s: &[u8]| s.iter().all(u8::is_ascii_lowercase);
+    match b.len() {
+        2 => lower(b),
+        5 => lower(&b[..2]) && b[2] == b'-' && b[3..].iter().all(u8::is_ascii_uppercase),
+        _ => false,
+    }
+}
+
+/// The link for `query` on platform `name`, used as `kind` (play or search). Built by code from the list only;
+/// the Spotify app link only when the app is installed, since Windows can't open `spotify:` otherwise.
+fn platform_link(name: &str, kind: &str, query: &str, to: Option<&str>, spotify_installed: bool) -> Result<String, String> {
+    let allowed: Vec<&Platform> = platforms().iter().filter(|p| p.kinds.iter().any(|k| k == kind)).collect();
+    let Some(platform) = allowed.iter().find(|p| p.name.eq_ignore_ascii_case(name)) else {
+        let known: Vec<&str> = allowed.iter().map(|p| p.name.as_str()).collect();
+        return Err(format!("`{name}` is not a platform for {kind}; known: {}", known.join(", ")));
+    };
+    let to = to.unwrap_or("en");
+    if !valid_language(to) {
+        return Err("`to` must be a language code like en or pt-BR".to_string());
+    }
+    let template = match &platform.app {
+        Some(app) if spotify_installed && platform.name == "spotify" => app,
+        _ => &platform.web,
+    };
+    Ok(template.replace("{to}", to).replace("{q}", &encode_query(query)))
+}
+
+fn spotify_installed() -> bool {
+    if APPS.lock().expect("apps lock").is_empty() {
+        refresh_apps();
+    }
+    APPS.lock().map(|apps| apps.iter().any(|(name, _)| name.eq_ignore_ascii_case("spotify"))).unwrap_or(false)
+}
+
+/// Text argument `key` of at most `max` characters, if present.
+fn optional_string(object: &serde_json::Map<String, Value>, key: &str, max: usize) -> Result<Option<String>, String> {
+    let Some(value) = object.get(key) else { return Ok(None) };
+    let text = value.as_str().ok_or_else(|| format!("`{key}` must be text"))?.trim();
+    if text.is_empty() {
+        return Err(format!("`{key}` is empty"));
+    }
+    if text.chars().count() > max {
+        return Err(format!("`{key}` is longer than {max} characters"));
+    }
+    Ok(Some(text.to_string()))
+}
+
+/// play/search arguments: `query` and `platform` always, plus only the `extra` keys.
+fn platform_args<'a>(args: &'a Value, extra: &[&str]) -> Result<(&'a serde_json::Map<String, Value>, String, String), String> {
+    let object = args.as_object().ok_or("Arguments must be an object")?;
+    if let Some(bad) = object.keys().find(|k| !["query", "platform"].contains(&k.as_str()) && !extra.contains(&k.as_str())) {
+        return Err(format!("`{bad}` is not accepted here"));
+    }
+    let query = optional_string(object, "query", MAX_QUERY)?.ok_or("`query` must be text")?;
+    let platform = optional_string(object, "platform", MAX_NAME)?.ok_or("`platform` must be text")?;
+    Ok((object, query, platform))
+}
+
+fn label(name: &str) -> &'static str {
+    platforms().iter().find(|p| p.name.eq_ignore_ascii_case(name)).map_or("", |p| p.label.as_str())
 }
 
 /// Only `C:\...` style paths: UNC (`\\server`, `//server`), device (`//./`) and verbatim (`//?/`) forms would
@@ -309,28 +393,27 @@ fn open_url(url: &str) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn run_tool(tool: String, args: Value) -> Result<String, String> {
     match tool.as_str() {
-        "play_youtube" => {
-            // the engine sends the search text along with the link it found
-            if let Some(query) = args.get("query") {
-                if !query.as_str().is_some_and(|q| q.chars().count() <= MAX_QUERY) {
-                    return Err("`query` must be text of at most 200 characters".to_string());
-                }
-            }
-            let mut link_only = args.clone();
-            link_only.as_object_mut().ok_or("Arguments must be an object")?.remove("query");
-            let url = check_youtube_url(&one_string(&link_only, "url", 4000)?)?;
+        "play" => {
+            let (object, query, platform) = platform_args(&args, &["url"])?;
+            // the engine's YouTube lookup sends the found video; anything else is built here from the list
+            let url = match optional_string(object, "url", 4000)? {
+                Some(url) if platform.eq_ignore_ascii_case("youtube") => check_youtube_url(&url)?,
+                Some(_) => return Err("`url` is only accepted for YouTube".to_string()),
+                None => platform_link(&platform, "play", &query, None, spotify_installed())?,
+            };
             open_url(&url)?;
-            Ok("Opened YouTube".to_string())
+            Ok(format!("Opened {}", label(&platform)))
         }
         "open_website" => {
             let url = check_url(&one_string(&args, "url", 2000)?)?;
             open_url(&url)?;
             Ok(format!("Opened {url}"))
         }
-        "web_search" => {
-            let query = one_string(&args, "query", MAX_QUERY)?;
-            open_url(&search_url(&query))?;
-            Ok(format!("Searched for {query}"))
+        "search" => {
+            let (object, query, platform) = platform_args(&args, &["to"])?;
+            let to = optional_string(object, "to", 5)?;
+            open_url(&platform_link(&platform, "search", &query, to.as_deref(), false)?)?;
+            Ok(format!("Searching {} for {query}", label(&platform)))
         }
         "open_folder" => {
             let path = resolve_folder(&one_string(&args, "folder", 500)?, known_folder)?;
@@ -836,7 +919,71 @@ mod tests {
 
     #[test]
     fn search_encodes_unicode_and_reserved_characters() {
-        assert_eq!(search_url("Để Ai Cần & x"), "https://www.google.com/search?q=%C4%90%E1%BB%83%20Ai%20C%E1%BA%A7n%20%26%20x");
+        assert_eq!(platform_link("google", "search", "Để Ai Cần & x", None, false).unwrap(), "https://www.google.com/search?q=%C4%90%E1%BB%83%20Ai%20C%E1%BA%A7n%20%26%20x");
+    }
+
+    #[test]
+    fn platform_links_match_the_spec() {
+        let link = |name, kind, q, to| platform_link(name, kind, q, to, false).unwrap();
+        assert_eq!(link("youtube", "play", "lo fi", None), "https://www.youtube.com/results?search_query=lo%20fi");
+        assert_eq!(link("youtube", "search", "lo fi", None), "https://www.youtube.com/results?search_query=lo%20fi");
+        assert_eq!(link("spotify", "play", "Skyfall Adele", None), "https://open.spotify.com/search/Skyfall%20Adele");
+        assert_eq!(link("maps", "search", "chợ Bến Thành", None), "https://www.google.com/maps/search/?api=1&query=ch%E1%BB%A3%20B%E1%BA%BFn%20Th%C3%A0nh");
+        assert_eq!(link("translate", "search", "hello", Some("vi")), "https://translate.google.com/?sl=auto&tl=vi&text=hello&op=translate");
+        assert_eq!(link("translate", "search", "hello", None), "https://translate.google.com/?sl=auto&tl=en&text=hello&op=translate");
+        assert_eq!(link("shopee", "search", "áo", None), "https://shopee.vn/search?keyword=%C3%A1o");
+        assert_eq!(link("wikipedia", "search", "Ada/Lovelace", None), "https://en.wikipedia.org/w/index.php?search=Ada%2FLovelace");
+        assert_eq!(link("github", "search", "tauri", None), "https://github.com/search?q=tauri");
+    }
+
+    #[test]
+    fn spotify_app_link_only_when_installed() {
+        assert_eq!(platform_link("spotify", "play", "Skyfall", None, true).unwrap(), "spotify:search:Skyfall");
+        assert_eq!(platform_link("spotify", "play", "Skyfall", None, false).unwrap(), "https://open.spotify.com/search/Skyfall");
+        assert_eq!(platform_link("youtube", "play", "x", None, true).unwrap(), "https://www.youtube.com/results?search_query=x");
+    }
+
+    #[test]
+    fn platform_refusals() {
+        let unknown = platform_link("tiktok", "play", "x", None, false).unwrap_err();
+        assert!(unknown.contains("youtube, spotify"), "{unknown}");
+        assert!(platform_link("maps", "play", "x", None, false).is_err());
+        assert!(platform_link("spotify", "search", "x", None, false).is_err());
+        for bad in ["xx-yy", "english", "e", "en-us", "en&x=1"] {
+            assert!(platform_link("translate", "search", "x", Some(bad), false).is_err(), "{bad}");
+        }
+        assert!(platform_link("translate", "search", "x", Some("pt-BR"), false).is_ok());
+    }
+
+    #[test]
+    fn every_platform_web_link_passes_the_url_check() {
+        let names: Vec<String> = platforms().iter().map(|p| p.name.clone()).collect();
+        assert_eq!(names, ["youtube", "spotify", "google", "maps", "translate", "shopee", "wikipedia", "github"], "same list as the engine");
+        for p in platforms() {
+            let kind = p.kinds[0].as_str();
+            let link = platform_link(&p.name, kind, "a b&c/ợ", None, false).unwrap();
+            assert_eq!(check_url(&link).unwrap(), link, "{}", p.name);
+        }
+    }
+
+    #[test]
+    fn spotify_check_fills_an_empty_app_list() {
+        // on a fresh start nothing has scanned the Start Menu yet; every Windows install has some shortcuts
+        APPS.lock().unwrap().clear();
+        spotify_installed();
+        assert!(!APPS.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn play_and_search_check_their_args() {
+        assert_eq!(run_tool("play_youtube".into(), json!({"query": "x"})).unwrap_err(), "Unknown tool `play_youtube`");
+        assert_eq!(run_tool("web_search".into(), json!({"query": "x"})).unwrap_err(), "Unknown tool `web_search`");
+        assert!(run_tool("play".into(), json!({"query": "x", "platform": "spotify", "url": "https://www.youtube.com/x"})).is_err());
+        assert!(run_tool("search".into(), json!({"query": "x", "platform": "google", "url": "https://evil.com/"})).is_err());
+        assert!(run_tool("search".into(), json!({"query": "", "platform": "google"})).is_err());
+        assert!(run_tool("search".into(), json!({"query": "x".repeat(201), "platform": "google"})).is_err());
+        assert!(run_tool("search".into(), json!({"query": "x", "platform": "maps", "to": 5})).is_err());
+        assert!(run_tool("play".into(), json!({"query": "x"})).is_err(), "platform is required");
     }
 
     #[test]
@@ -892,19 +1039,19 @@ mod tests {
     #[test]
     fn youtube_accepts_the_engines_args_shape() {
         // refused by the YouTube check, not by the argument shape
-        let bad = run_tool("play_youtube".into(), json!({"query": "x", "url": "https://evil.com/"})).unwrap_err();
+        let bad = run_tool("play".into(), json!({"query": "x", "platform": "youtube", "url": "https://evil.com/"})).unwrap_err();
         assert!(bad.contains("youtube.com"), "{bad}");
-        assert!(run_tool("play_youtube".into(), json!({"query": 5, "url": "https://www.youtube.com/x"})).is_err());
-        assert!(run_tool("play_youtube".into(), json!({"url": "https://www.youtube.com/x", "extra": 1})).is_err());
+        assert!(run_tool("play".into(), json!({"query": 5, "platform": "youtube", "url": "https://www.youtube.com/x"})).is_err());
+        assert!(run_tool("play".into(), json!({"query": "x", "platform": "youtube", "url": "https://www.youtube.com/x", "extra": 1})).is_err());
     }
 
     #[test]
     fn youtube_link_limit_fits_an_engine_search_url() {
         // an emoji query encodes to about 2,400 characters: past the shape check, refused only by the host check
         let long = format!("https://evil.com/{}", "x".repeat(3000));
-        assert!(run_tool("play_youtube".into(), json!({"url": long})).unwrap_err().contains("youtube.com"));
+        assert!(run_tool("play".into(), json!({"query": "x", "platform": "youtube", "url": long})).unwrap_err().contains("youtube.com"));
         let too_long = format!("https://evil.com/{}", "x".repeat(4000));
-        assert!(run_tool("play_youtube".into(), json!({"url": too_long})).unwrap_err().contains("longer than 4000"));
+        assert!(run_tool("play".into(), json!({"query": "x", "platform": "youtube", "url": too_long})).unwrap_err().contains("longer than 4000"));
     }
 
     #[test]

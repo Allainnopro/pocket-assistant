@@ -1,0 +1,13 @@
+{
+  "defaults": {"play": "youtube", "search": "google"},
+  "platforms": [
+    {"name": "youtube", "label": "YouTube", "kinds": ["play", "search"], "web": "https://www.youtube.com/results?search_query={q}"},
+    {"name": "spotify", "label": "Spotify", "kinds": ["play"], "web": "https://open.spotify.com/search/{q}", "app": "spotify:search:{q}"},
+    {"name": "google", "label": "Google", "kinds": ["search"], "web": "https://www.google.com/search?q={q}"},
+    {"name": "maps", "label": "Maps", "kinds": ["search"], "web": "https://www.google.com/maps/search/?api=1&query={q}"},
+    {"name": "translate", "label": "Translate", "kinds": ["search"], "web": "https://translate.google.com/?sl=auto&tl={to}&text={q}&op=translate"},
+    {"name": "shopee", "label": "Shopee", "kinds": ["search"], "web": "https://shopee.vn/search?keyword={q}"},
+    {"name": "wikipedia", "label": "Wikipedia", "kinds": ["search"], "web": "https://en.wikipedia.org/w/index.php?search={q}"},
+    {"name": "github", "label": "GitHub", "kinds": ["search"], "web": "https://github.com/search?q={q}"}
+  ]
+}

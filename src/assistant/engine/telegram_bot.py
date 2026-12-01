@@ -25,6 +25,7 @@ from ..store import Store
 from .api_deps import ApiContext, sender_name, today_in_hcmc
 from .api_emails import URGENT_SQL, urgent_since
 from .api_opportunities import OPEN, ROW_COLUMNS
+from .api_spotify import spotify_state
 from .logs import LOGGER_NAME
 
 CODE_TTL = timedelta(minutes=10)
@@ -135,8 +136,11 @@ def _status(store: Store, ctx: ApiContext, now_utc: datetime) -> list[str]:
     month_usd, _ = store.llm_spent(month, day)
     problems = ", ".join(sorted(ctx.bus.problems())) or "none"
     last = store.get_state("last_ok_check_at") or "never"
+    signed_in, renew_by, expired = spotify_state(store, now_utc)
+    music = ("expired: sign in again" if expired else f"connected until {renew_by}") if signed_in else "not set up"
     return [f"<b>Status</b>\nLast sync: {esc(last)}\nProblems: {esc(problems)}\n"
-            f"AI spend this month: ${month_usd:.2f} of ${ctx.cfg.llm.caps.monthly_soft_usd:.2f}"]
+            f"AI spend this month: ${month_usd:.2f} of ${ctx.cfg.llm.caps.monthly_soft_usd:.2f}\n"
+            f"Spotify: {music}"]
 
 
 COMMANDS = {"/today": _today, "/deadlines": _deadlines, "/urgent": _urgent, "/status": _status}

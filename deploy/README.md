@@ -264,6 +264,29 @@ The desktop agent adds the command bar on the PC and laptop. The engine side is 
 To pair a different chat, press Unpair in Settings and pair again. A new token (BotFather `/revoke`) needs
 `set-key telegram` and a restart.
 
+### Setting up Spotify (play commands start the song)
+
+Needs Spotify Premium on the account that owns the developer app.
+
+1. Update the engine (`sudo bash /opt/pocket-assistant/deploy/update.sh`).
+2. At https://developer.spotify.com/dashboard, sign in with your Spotify account and create an app:
+   any name and description, Redirect URI exactly `http://127.0.0.1:8888/callback`, API: Web API.
+   In the app's Settings, under User Management, add your own Spotify account if it isn't listed.
+3. Copy the app's **Client ID** (32 characters; it is not a secret). On the VM, add it to the config:
+   `sudo -u pocket nano /var/lib/pocket-assistant/config.toml`, then at the end:
+   ```toml
+   [spotify]
+   client_id = "<your Client ID>"
+   ```
+4. Restart: `sudo systemctl restart pocket-assistant`.
+5. Sign in once:
+   `sudo -u pocket /opt/pocket-assistant/.venv/bin/assistant --config /var/lib/pocket-assistant/config.toml spotify login`
+   Open the link it prints in your laptop's browser and approve. The browser lands on a
+   `http://127.0.0.1:8888/callback?...` page that doesn't load: copy that whole address and paste it at the
+   hidden prompt.
+6. Settings shows Spotify as "Connected · sign in again by <date>" (Spotify's sign-in lasts 6 months; run step 5
+   again before then). Rebuild the viewer apps, open Spotify on the laptop, and try `play Skyfall on Spotify`.
+
 ## Backups and restoring one
 
 The engine saves a copy every night at 03:00 (Ho Chi Minh City time) to

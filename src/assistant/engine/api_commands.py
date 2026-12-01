@@ -17,8 +17,10 @@ from ..commands import MAX_TEXT_CHARS, command_request, parse_command
 from ..errors import CapReached, SecretError
 from ..llm import LlmError, call_logged
 from ..vault import load
+from ..spotify import SpotifyError
 from ..youtube import YouTubeError, find_video, search_url, watch_url
 from .api_deps import Authorized, Ctx, Db
+from .api_spotify import REASONS, TROUBLE, note_error
 
 router = APIRouter()
 
@@ -72,6 +74,21 @@ def _with_video_url(args: dict, say: str) -> tuple[dict, str]:
     return {**args, "url": search_url(query)}, f"{problem}; opening the YouTube search page instead."
 
 
+def _with_spotify_uri(args: dict, say: str, ctx, db) -> tuple[dict, str]:
+    """play on Spotify gets the exact track or playlist, or keeps opening the search and says why."""
+    if ctx.spotify is None:
+        return args, "Spotify autoplay isn't set up; opening the Spotify search instead."
+    try:
+        found = ctx.spotify.find(args["query"])
+    except SpotifyError as err:
+        note_error(db, err)
+        why = REASONS.get(err.kind, TROUBLE)[1]
+        return args, f"{why} Opening the Spotify search instead."
+    if found is None:
+        return args, "Spotify: nothing found; opening the Spotify search instead."
+    return {**args, "uri": found[0], "name": found[1]}, say
+
+
 @router.post("/api/commands")
 def propose(body: CommandIn, who: Authorized, ctx: Ctx, db: Db) -> Proposed | Offline:
     if ctx.llm is None:
@@ -89,6 +106,8 @@ def propose(body: CommandIn, who: Authorized, ctx: Ctx, db: Db) -> Proposed | Of
     args, say = proposal.args, proposal.say
     if proposal.tool == "play" and args["platform"] == "youtube":
         args, say = _with_video_url(args, say)
+    elif proposal.tool == "play" and args["platform"] == "spotify":
+        args, say = _with_spotify_uri(args, say, ctx, db)
     cid = db.add_command(device_id=who.device_id, text=body.text, tool=proposal.tool, args=args,
                          tier=proposal.tier, status="proposed" if proposal.tool else "none")
     if proposal.tool is None:

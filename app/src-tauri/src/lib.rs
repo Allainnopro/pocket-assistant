@@ -226,6 +226,12 @@ fn set_hotkey(app: AppHandle, combo: String) -> Result<(), String> {
     settings::save_hotkey(&file, &combo)
 }
 
+/// This computer's name, which the Spotify app also uses as its device name.
+#[tauri::command]
+fn machine_name() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_default()
+}
+
 #[tauri::command]
 fn hide_bar(app: AppHandle) {
     if let Some(bar) = app.get_webview_window(BAR) {
@@ -314,6 +320,7 @@ pub fn run() {
             set_hotkey,
             hotkey_error,
             hide_bar,
+            machine_name,
             tools::run_tool,
             tools::refresh_apps,
             tools::open_found,
@@ -385,7 +392,7 @@ mod tests {
     fn each_window_may_call_only_its_own_commands() {
         // the bar runs laptop tools and reads the connection; it can't change settings or keys
         assert_eq!(granted(include_str!("../capabilities/bar.json")),
-            set(&["load_connection", "hide_bar", "run_tool", "preview_tool", "open_found"]));
+            set(&["load_connection", "hide_bar", "run_tool", "preview_tool", "open_found", "machine_name"]));
         // the dashboard manages the connection, backups and the hotkey; it can't run laptop tools
         assert_eq!(granted(include_str!("../capabilities/default.json")),
             set(&["load_connection", "check_address", "legacy_key", "save_connection", "forget_connection",

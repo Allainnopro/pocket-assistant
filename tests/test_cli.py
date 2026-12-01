@@ -500,3 +500,23 @@ def test_engine_options_reach_the_engine(tmp_path, monkeypatch, flags, expected)
     monkeypatch.setattr("assistant.engine.runtime.run_engine", lambda cfg, **kwargs: calls.append(kwargs))
     main(["--config", str(tmp_path / "config.toml"), "engine", *flags])
     assert calls == [expected]
+
+
+def test_spotify_login_without_a_client_id_says_where_to_set_it(tmp_path):
+    (tmp_path / "config.toml").write_text("", encoding="utf-8")
+    with pytest.raises(SystemExit) as stopped:
+        main(["--config", str(tmp_path / "config.toml"), "spotify", "login"])
+    assert "[spotify] client_id" in str(stopped.value)
+
+
+def test_spotify_login_saves_the_refresh_token(tmp_path, vault, monkeypatch, capsys):
+    from assistant import cli, spotify
+
+    (tmp_path / "config.toml").write_text('[spotify]\nclient_id = "0123456789abcdef0123456789abcdef"\n',
+                                          encoding="utf-8")
+    monkeypatch.setattr(spotify, "login_link", lambda cid: ("https://accounts.spotify.com/authorize?x", "v", "S"))
+    monkeypatch.setattr(spotify, "finish_login", lambda cid, pasted, v, s: "AQ" + "r" * 120)
+    monkeypatch.setattr(cli, "_ask_hidden", lambda prompt: "http://127.0.0.1:8888/callback?code=c&state=S")
+    main(["--config", str(tmp_path / "config.toml"), "spotify", "login"])
+    assert vault[("pocket-assistant", "spotify-refresh-token")] == "AQ" + "r" * 120
+    assert "https://accounts.spotify.com/authorize?x" in capsys.readouterr().out

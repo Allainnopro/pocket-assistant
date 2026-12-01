@@ -12,6 +12,7 @@ function settings(gmail: Record<string, unknown> = {}, more: Settings = {}): Set
       gmail: { address: "me@gmail.com", signed_in: true, last_ok_check_at: "2026-11-17T14:42:00+00:00", ...gmail },
       anthropic: { key_saved: true },
       youtube: { key_saved: true },
+      spotify: { signed_in: false, renew_by: null, expired: false },
       telegram: { paired: false, blocked: false, token_saved: false },
     },
     caps: { monthly_soft_usd: 5, daily_usd: 1 },
@@ -107,6 +108,28 @@ test("a blocked bot asks to press Start, with Unpair", async () => {
   expect(within(row).getByText("Bot blocked").closest("[data-severity]")).toHaveClass("text-alert")
   expect(within(row).getByText("press Start in your Telegram chat with the bot")).toBeInTheDocument()
   expect(within(row).getByRole("button", { name: "Unpair" })).toBeInTheDocument()
+})
+
+const spotifyRow = async () => (await screen.findByText("Spotify")).closest("[data-connection]") as HTMLElement
+const withSpotify = (spotify: Settings) =>
+  settings({}, { connections: { ...(settings().connections as Settings), spotify } })
+const LOGIN = "on the VM, as pocket: assistant spotify login (see deploy/README.md)"
+
+test("Spotify not set up shows the sign-in command", async () => {
+  render(settings())
+  expect(within(await spotifyRow()).getByText(LOGIN)).toBeInTheDocument()
+})
+
+test("Spotify connected shows when to sign in again", async () => {
+  render(withSpotify({ signed_in: true, renew_by: "2027-04-01", expired: false }))
+  expect(within(await spotifyRow()).getByText("Connected · sign in again by 2027-04-01")).toBeInTheDocument()
+})
+
+test("an expired Spotify sign-in is an alert with the command", async () => {
+  render(withSpotify({ signed_in: true, renew_by: "2026-06-01", expired: true }))
+  const row = await spotifyRow()
+  expect(within(row).getByText("Sign-in expired").closest("[data-severity]")).toHaveClass("text-alert")
+  expect(within(row).getByText(LOGIN)).toBeInTheDocument()
 })
 
 test("limits are read-only and name their config.toml keys", async () => {

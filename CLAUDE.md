@@ -70,6 +70,7 @@ src/assistant/  models.py config.py gmail_imap.py gmail_message.py parser.py sto
                 platforms.json (where play/search go; shared with tools.rs and patterns.ts)
                 notify.py (Telegram Bot API client, safe HTML) engine/telegram_bot.py (pairing, commands, polling)
                 engine/telegram_alerts.py (urgent-email and deadline alerts)
+                spotify.py (Spotify sign-in, find, play) engine/api_spotify.py (play endpoint, sign-in state)
 app/            the dashboard (React + Vite); app/src-tauri/ the desktop app (Tauri 2: tray, connects to the engine)
                 app/src-tauri/src/tools.rs (the laptop tools and their confirms), settings.rs (per-machine hotkey)
 app/src/        views/Bar.tsx (the hotkey command bar), lib/patterns.ts (offline command patterns)

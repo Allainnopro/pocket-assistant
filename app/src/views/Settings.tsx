@@ -57,6 +57,15 @@ const needsFix = (words: string, command: string) => (
   </>
 )
 
+const SPOTIFY_LOGIN = "on the VM, as pocket: assistant spotify login (see deploy/README.md)"
+
+/** An older engine sends no spotify field: treat it as not set up. */
+function SpotifyStatus({ spotify }: { spotify?: { signed_in: boolean; renew_by: string | null; expired: boolean } }) {
+  if (!spotify?.signed_in) return needsFix("Not set up", SPOTIFY_LOGIN)
+  if (spotify.expired) return needsFix("Sign-in expired", SPOTIFY_LOGIN)
+  return ok(spotify.renew_by ? `Connected · sign in again by ${spotify.renew_by}` : "Connected")
+}
+
 const PAIR_POLL_MS = 3000
 type TelegramState = { paired: boolean; blocked: boolean; token_saved: boolean }
 
@@ -133,7 +142,7 @@ export function Settings() {
     onError: () => toast("Couldn't rescore. Try again.", "alert"),
   })
   if (!data) return isError ? <LoadError retry={refetch} /> : null
-  const { gmail, anthropic, youtube, telegram } = data.connections
+  const { gmail, anthropic, youtube, spotify, telegram } = data.connections
 
   return (
     <div className="h-full overflow-y-auto px-8 py-7">
@@ -150,6 +159,9 @@ export function Settings() {
           </Connection>
           <Connection name="YouTube" detail="Finds the exact video for play commands" style={step(4)}>
             {youtube?.key_saved ? ok("Key saved") : needsFix("No key yet", "on the VM, as pocket: assistant set-key youtube (see deploy/README.md)")}
+          </Connection>
+          <Connection name="Spotify" detail="Starts songs and playlists for play commands" style={step(4)}>
+            <SpotifyStatus spotify={spotify} />
           </Connection>
           <Connection name="Telegram" style={step(4)}>
             <TelegramStatus telegram={telegram} />

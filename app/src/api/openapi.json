@@ -988,6 +988,44 @@
           }
         }
       }
+    },
+    "/api/spotify/play": {
+      "post": {
+        "summary": "Play",
+        "operationId": "play_api_spotify_play_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlayIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Played"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1138,6 +1176,9 @@
           "youtube": {
             "$ref": "#/components/schemas/YouTubeConnection"
           },
+          "spotify": {
+            "$ref": "#/components/schemas/SpotifyConnection"
+          },
           "telegram": {
             "$ref": "#/components/schemas/TelegramConnection"
           }
@@ -1147,6 +1188,7 @@
           "gmail",
           "anthropic",
           "youtube",
+          "spotify",
           "telegram"
         ],
         "title": "Connections"
@@ -2141,6 +2183,40 @@
         ],
         "title": "PairResponse"
       },
+      "PlayIn": {
+        "properties": {
+          "uri": {
+            "type": "string",
+            "pattern": "spotify:(track|playlist):[A-Za-z0-9]{22}",
+            "title": "Uri"
+          },
+          "device": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Device"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uri",
+          "device"
+        ],
+        "title": "PlayIn"
+      },
+      "Played": {
+        "properties": {
+          "played_on": {
+            "type": "string",
+            "title": "Played On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "played_on"
+        ],
+        "title": "Played"
+      },
       "ProfileFilter": {
         "properties": {
           "drop_sender_domains": {
@@ -2733,6 +2809,36 @@
           "monthly_soft_cap_usd"
         ],
         "title": "SpendReport"
+      },
+      "SpotifyConnection": {
+        "properties": {
+          "signed_in": {
+            "type": "boolean",
+            "title": "Signed In"
+          },
+          "renew_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renew By"
+          },
+          "expired": {
+            "type": "boolean",
+            "title": "Expired"
+          }
+        },
+        "type": "object",
+        "required": [
+          "signed_in",
+          "renew_by",
+          "expired"
+        ],
+        "title": "SpotifyConnection"
       },
       "Status": {
         "properties": {

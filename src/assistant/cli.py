@@ -282,6 +282,41 @@ def set_key(kind: str, ask=None, from_stdin: bool = False, stdin=None) -> str:
     return hint
 
 
+def _ask_hidden(prompt: str) -> str:
+    from getpass import getpass
+
+    return getpass(prompt)
+
+
+def spotify_login(cfg) -> None:
+    """Sign in to Spotify once. The page Spotify sends the browser to doesn't load (the engine has no
+    browser); its address carries a one-time code, pasted here at a hidden prompt."""
+    from . import spotify
+    from .pipeline import utc_now
+    from .store import Store
+    from .vault import save
+
+    if not cfg.spotify.client_id:
+        raise SystemExit("Set [spotify] client_id in config.toml first (the Client ID of your app at "
+                         "developer.spotify.com/dashboard), then run this again.")
+    link, verifier, state = spotify.login_link(cfg.spotify.client_id)
+    print(f"1. Open this link in your browser and approve:\n\n{link}\n")
+    print("2. The browser lands on a page that doesn't load (http://127.0.0.1:8888/...). That's expected.")
+    pasted = _ask_hidden("3. Copy that page's whole address, paste it here and press Enter (nothing shows): ")
+    try:
+        token = spotify.finish_login(cfg.spotify.client_id, pasted, verifier, state)
+    except spotify.SpotifyError as err:
+        raise SystemExit(f"Spotify sign-in didn't work ({err.kind}). Nothing was saved. Run this again.") from None
+    save("spotify", token)
+    store = Store(cfg.db_path)
+    try:
+        store.set_state("spotify_signed_in_at", utc_now().isoformat(timespec="seconds"))
+        store.set_state("spotify_expired", None)
+    finally:
+        store.close()
+    print(f"Signed in to Spotify. Saved to {_saved_to()}. Restart the engine so it picks this up.")
+
+
 def _read_secret(kind: str, ask=None, from_stdin: bool = False, stdin=None) -> str:
     from getpass import getpass
 
@@ -459,6 +494,9 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("stats", help="count stored emails by source and by status")
 
     sub.add_parser("costs", help="LLM spend this month and today, against the caps")
+
+    p_spotify = sub.add_parser("spotify", help="Spotify: sign in once so play commands start the song")
+    p_spotify.add_argument("spotify_command", choices=["login"])
 
     p_extract = sub.add_parser("extract", help="read queued emails with Haiku 5.5 into ranked opportunities")
     p_extract.add_argument("--max-calls", type=int, choices=range(1, 201), metavar="N",
@@ -657,6 +695,9 @@ def _dispatch(args: argparse.Namespace, cfg: Config) -> None:
             set_gmail_password(cfg, from_stdin=args.stdin)
         else:
             set_key(args.kind, from_stdin=args.stdin)
+
+    elif args.command == "spotify":
+        spotify_login(cfg)
 
     elif args.command == "llm" and args.llm_command == "smoke":
         llm_smoke(cfg, shape=args.shape, record=args.record, email=args.email)

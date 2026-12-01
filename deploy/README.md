@@ -246,6 +246,24 @@ The desktop agent adds the command bar on the PC and laptop. The engine side is 
 3. Rebuild and copy both viewer apps (PC and laptop). The bar's hotkey defaults to Ctrl+Alt+J; change it
    per computer in Settings.
 
+### Setting up Telegram (M6 part 2a)
+
+1. Update the engine (`sudo bash /opt/pocket-assistant/deploy/update.sh`). The first start runs migration v12 by
+   itself: a new `telegram_alerts` table (what was already alerted). Existing data is not changed.
+2. In Telegram, open @BotFather, send `/newbot`, and pick a name and a username ending in `bot`. BotFather
+   answers with the bot token (digits, a colon, 35 more characters). Keep it secret: it controls the bot.
+3. Save it on the VM at the hidden prompt (never paste it into a chat, a file or a command line):
+   `sudo -u pocket /opt/pocket-assistant/.venv/bin/assistant --config /var/lib/pocket-assistant/config.toml set-key telegram`
+4. Restart the engine so the bot starts: `sudo systemctl restart pocket-assistant`. The log says
+   "telegram bot started".
+5. In the dashboard: Settings, then Telegram, then Pair. Send the `/start <code>` it shows to your bot within 10
+   minutes, from your own private chat. The bot answers "Paired" and from then on talks only to that chat.
+6. Try `/status`. Urgent emails and deadlines (0 to 2 days away, starred or "for you") now arrive there;
+   deadline alerts wait between 23:00 and 07:00.
+
+To pair a different chat, press Unpair in Settings and pair again. A new token (BotFather `/revoke`) needs
+`set-key telegram` and a restart.
+
 ## Backups and restoring one
 
 The engine saves a copy every night at 03:00 (Ho Chi Minh City time) to

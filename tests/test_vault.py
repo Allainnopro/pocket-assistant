@@ -156,3 +156,17 @@ def test_youtube_key_is_stored_and_wrong_shapes_refused(vault):
 
 def test_redact_hides_a_google_key():
     assert redact(f"GET ?key={YT_KEY}&q=x") == "GET ?key=AIza[redacted]&q=x"
+
+
+TELEGRAM_TOKEN = "123456789:" + "Ab_-9" * 7  # the shape of a bot token, not a real one
+
+
+def test_a_telegram_token_is_stored_and_never_shows_its_ending(vault):
+    assert save("telegram", TELEGRAM_TOKEN) == ""
+    assert load("telegram") == TELEGRAM_TOKEN
+    with pytest.raises(SecretError):
+        save("telegram", FAKE_KEY)
+
+
+def test_redact_hides_telegram_tokens():
+    assert TELEGRAM_TOKEN not in redact(f"failed for bot{TELEGRAM_TOKEN}/getUpdates")

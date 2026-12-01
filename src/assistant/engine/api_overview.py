@@ -199,6 +199,8 @@ class YouTubeConnection(BaseModel):
 
 class TelegramConnection(BaseModel):
     paired: bool
+    blocked: bool  # the owner blocked the bot: alerts stop until they press Start
+    token_saved: bool
 
 
 class Connections(BaseModel):
@@ -251,7 +253,9 @@ def settings(_: Authorized, ctx: Ctx, db: Db) -> Settings:
                                   last_ok_check_at=db.get_state("last_ok_check_at")),
             anthropic=AnthropicConnection(key_saved=_key_saved()),
             youtube=YouTubeConnection(key_saved=_key_saved("youtube")),
-            telegram=TelegramConnection(paired=db.get_state("telegram_chat_id") is not None)),
+            telegram=TelegramConnection(paired=db.get_state("telegram_chat_id") is not None,
+                                        blocked=db.get_state("telegram_blocked") is not None,
+                                        token_saved=_key_saved("telegram"))),
         caps=Caps(monthly_soft_usd=ctx.cfg.llm.caps.monthly_soft_usd, daily_usd=ctx.cfg.llm.caps.daily_usd),
         for_you_min_score=ctx.cfg.dashboard.for_you_min_score,
         profile=ProfileSummary(levels=list(profile.levels), interests=list(profile.interests), open_to=list(profile.open_to),

@@ -15,7 +15,7 @@ from assistant.engine.api import create_app
 ROOT = Path(__file__).parent.parent
 COMMITTED = ROOT / "app" / "src" / "api" / "openapi.json"
 
-SPEC_ROUTES = {  # spec section 5, without POST /api/settings/telegram/pair (it arrives with M6)
+SPEC_ROUTES = {  # spec section 5; Telegram pairing came with M6 part 2a under /api/telegram
     ("get", "/api/health"), ("get", "/api/today"),
     ("get", "/api/opportunities"), ("get", "/api/opportunities/{opportunity_id}"),
     ("post", "/api/opportunities/{opportunity_id}/{action}"),
@@ -25,6 +25,7 @@ SPEC_ROUTES = {  # spec section 5, without POST /api/settings/telegram/pair (it 
     ("get", "/api/events"), ("post", "/api/pair"),
     ("get", "/api/devices"), ("delete", "/api/devices/{device_id}"),
     ("post", "/api/commands"), ("get", "/api/commands"), ("post", "/api/commands/{command_id}/outcome"),
+    ("post", "/api/telegram/pair"), ("post", "/api/telegram/unpair"),
     ("get", "/api/backup/latest"), ("get", "/api/profile/text"), ("put", "/api/profile/text"),  # M5
     ("get", "/api/profile"), ("put", "/api/profile"),
 }

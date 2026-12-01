@@ -31,12 +31,14 @@ from ..llm import LLM
 from ..pipeline import utc_now
 from ..store import Store
 from ..vault import redact
+from .api_deps import ApiContext
 from .backup import BackupJob, backup_folder
 from .events import EventBus
 from .jobs import CheckMailJob, ExtractJob, ProfileHolder, ProfileWatchJob, SweepJob
 from .lock import EngineLock, lock_path
 from .logs import setup_logging, stop_logging
 from .scheduler import Scheduler
+from .telegram_alerts import ALERT_EVERY, AlertJob
 
 SWEEP_EVERY = timedelta(hours=1)
 CHECK_EVERY = timedelta(minutes=2)
@@ -85,6 +87,7 @@ class Engine:
                 ("extract", EXTRACT_EVERY, ExtractJob(self.store, llm, self.holder, cfg, bus, say,
                                                       workers=cfg.engine.extract_workers, cancel=self.stop)),
                 ("backup", BACKUP_EVERY, BackupJob(cfg.db_path, backup_folder(cfg), bus, say)),
+                ("telegram_alerts", ALERT_EVERY, AlertJob(self.store, cfg, bus, say)),
             ]
         jobs.append(("profile_watch", PROFILE_EVERY, ProfileWatchJob(self.store, cfg, self.holder, bus, say)))
         for name, every, job in jobs:
@@ -132,6 +135,20 @@ def wait_until_stopped(thread: threading.Thread, stop: threading.Event, *,
 # hands it to its own page, so the owner never copies it out of a terminal (where Ctrl+C means "stop").
 # Only a checkout has app/; the file lives while the engine runs, and a stale one is useless (new each start).
 DEV_PASSWORD_FILE = Path(__file__).resolve().parents[3] / "app" / ".launch-password"
+
+
+def _start_telegram(ctx: ApiContext, log: logging.Logger) -> None:
+    """The bot runs only when its token is saved; saving one later takes an engine restart."""
+    from ..errors import SecretError
+    from ..vault import load
+    from .telegram_bot import TelegramBot
+
+    try:
+        token = load("telegram")
+    except SecretError:
+        return
+    TelegramBot(ctx, token).start()
+    log.info("telegram bot started")
 
 
 def _hand_over(password: str) -> None:
@@ -190,6 +207,8 @@ def run_engine(cfg: Config, dev: bool = False) -> None:
                                  stop=stop, dev=dev, llm=llm)
                 server = ApiServer(create_app(ctx), cfg.api.port)
                 port = server.start()
+                if not dev:  # --dev runs on a restored backup: it must not answer the real chat
+                    _start_telegram(ctx, log)
                 log.info(f"engine started ({cfg.engine.extract_workers} extract workers)")
                 print(BANNER)
                 print(f"API on http://127.0.0.1:{port}")

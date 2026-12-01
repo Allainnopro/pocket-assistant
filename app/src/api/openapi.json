@@ -945,6 +945,49 @@
           }
         }
       }
+    },
+    "/api/telegram/pair": {
+      "post": {
+        "summary": "Pair",
+        "operationId": "pair_api_telegram_pair_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramCode"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/telegram/unpair": {
+      "post": {
+        "summary": "Unpair",
+        "operationId": "unpair_api_telegram_unpair_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "propertyNames": {
+                    "const": "ok"
+                  },
+                  "type": "object",
+                  "title": "Response Unpair Api Telegram Unpair Post"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2732,16 +2775,44 @@
         ],
         "title": "Status"
       },
+      "TelegramCode": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "expires_at"
+        ],
+        "title": "TelegramCode"
+      },
       "TelegramConnection": {
         "properties": {
           "paired": {
             "type": "boolean",
             "title": "Paired"
+          },
+          "blocked": {
+            "type": "boolean",
+            "title": "Blocked"
+          },
+          "token_saved": {
+            "type": "boolean",
+            "title": "Token Saved"
           }
         },
         "type": "object",
         "required": [
-          "paired"
+          "paired",
+          "blocked",
+          "token_saved"
         ],
         "title": "TelegramConnection"
       },

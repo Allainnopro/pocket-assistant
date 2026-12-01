@@ -25,7 +25,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .. import __version__
 from ..errors import PairingError
-from . import api_admin, api_commands, api_emails, api_events, api_opportunities, api_overview
+from . import api_admin, api_commands, api_emails, api_events, api_opportunities, api_overview, api_telegram
 from .api_deps import ApiContext, Ctx, Db, LocalOnly, OwnerLogin, local_host
 from .devices import list_devices, redeem_code, revoke
 from .events import EventBus
@@ -169,6 +169,7 @@ def create_app(ctx: ApiContext) -> FastAPI:
     app.include_router(api_events.router)
     app.include_router(api_admin.router)
     app.include_router(api_commands.router)
+    app.include_router(api_telegram.router)
     return app
 
 

@@ -59,9 +59,18 @@ SECRETS = {
         spaces_allowed=True,
         shows_ending=False,
     ),
+    "youtube": SecretKind(
+        entry="youtube-api-key",
+        label="YouTube Data API key",
+        shape=re.compile(r"AIza[A-Za-z0-9_-]{35}"),
+        wrong_kinds={},
+        looks_like="start with AIza and be 39 characters",
+        where="Google Cloud Console -> APIs & Services -> Credentials (enable the YouTube Data API v3)",
+    ),
 }
-# Anything that starts like any Anthropic secret, however short: redact errs wide
+# Anything that starts like any Anthropic or Google API secret, however short: redact errs wide
 REDACT = re.compile(r"sk-ant-[A-Za-z0-9_-]*")
+REDACT_GOOGLE = re.compile(r"AIza[A-Za-z0-9_-]*")
 
 
 def save(kind: str, value: str) -> str:
@@ -110,4 +119,4 @@ def remove_old_google_token() -> bool:
 
 def redact(text: str) -> str:
     """Hide anything shaped like a key, even a cut-off one, for messages and logs."""
-    return REDACT.sub("sk-ant-[redacted]", text)
+    return REDACT_GOOGLE.sub("AIza[redacted]", REDACT.sub("sk-ant-[redacted]", text))

@@ -139,3 +139,20 @@ def test_the_cli_offers_gmail(vault, tmp_path, capsys):
 def test_anthropic_keys_still_cant_hold_spaces(vault):
     with pytest.raises(SecretError):
         save("anthropic", FAKE_KEY[:30] + " " + FAKE_KEY[30:])
+
+
+YT_KEY = "AIza" + "Sy9_-" * 7  # 39 characters, the shape of a real key, not a real key
+
+
+def test_youtube_key_is_stored_and_wrong_shapes_refused(vault):
+    assert len(YT_KEY) == 39
+    assert save("youtube", f" {YT_KEY}\n") == YT_KEY[-4:]
+    assert vault == {("pocket-assistant", "youtube-api-key"): YT_KEY}
+    for bad in ["AIza" + "a" * 34, "AIza" + "a" * 36, "BIza" + "a" * 35, "AIza" + "a" * 34 + "!", ""]:
+        with pytest.raises(SecretError) as e:
+            save("youtube", bad)
+        assert "AIza" + "a" * 34 not in str(e.value)
+
+
+def test_redact_hides_a_google_key():
+    assert redact(f"GET ?key={YT_KEY}&q=x") == "GET ?key=AIza[redacted]&q=x"

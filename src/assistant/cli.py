@@ -472,7 +472,7 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("rescore", help="re-rank every opportunity after editing profile.toml (free)")
 
     p_key = sub.add_parser("set-key", help="save an API key or the Gmail App Password (Windows Credential Manager, or a private secrets.json on Linux) (hidden prompt)")
-    p_key.add_argument("kind", choices=["anthropic", "gmail"])
+    p_key.add_argument("kind", choices=["anthropic", "gmail", "youtube"])
     p_key.add_argument("--stdin", action="store_true",
                        help="read the key from a pipe: Get-Clipboard | assistant set-key anthropic --stdin")
 

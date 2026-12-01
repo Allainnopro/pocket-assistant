@@ -60,9 +60,11 @@ def _plain(html_text: str) -> str:
 
 
 def send(token: str, chat_id: int, html_text: str, *, buttons: list[str] | None = None,
-         opener=urllib.request.urlopen) -> None:
+         opener=urllib.request.urlopen, api=None) -> None:
     """Send one message. HTML that Telegram can't parse goes again as plain text; a rate limit
-    is waited out once. Other errors raise, so the caller can retry later."""
+    is waited out once. Other errors raise, so the caller can retry later.
+    `api` replaces `call` (the bot passes its own, a fake in tests)."""
+    api = api or (lambda token_, method, params: call(token_, method, params, opener=opener))
     params: dict = {"chat_id": chat_id, "text": html_text, "parse_mode": "HTML",
                     "link_preview_options": {"is_disabled": True}}  # an email's sender would choose the preview
     if buttons:
@@ -70,7 +72,7 @@ def send(token: str, chat_id: int, html_text: str, *, buttons: list[str] | None 
                                   "is_persistent": True}
     for attempt in (1, 2):
         try:
-            call(token, "sendMessage", params, opener=opener)
+            api(token, "sendMessage", params)
             return
         except TelegramError as err:
             if attempt == 2:

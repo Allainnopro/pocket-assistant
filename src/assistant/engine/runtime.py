@@ -31,6 +31,7 @@ from ..llm import LLM
 from ..pipeline import utc_now
 from ..store import Store
 from ..vault import redact
+from .api_deps import ApiContext
 from .backup import BackupJob, backup_folder
 from .events import EventBus
 from .jobs import CheckMailJob, ExtractJob, ProfileHolder, ProfileWatchJob, SweepJob
@@ -134,6 +135,20 @@ def wait_until_stopped(thread: threading.Thread, stop: threading.Event, *,
 DEV_PASSWORD_FILE = Path(__file__).resolve().parents[3] / "app" / ".launch-password"
 
 
+def _start_telegram(ctx: ApiContext, log: logging.Logger) -> None:
+    """The bot runs only when its token is saved; saving one later takes an engine restart."""
+    from ..errors import SecretError
+    from ..vault import load
+    from .telegram_bot import TelegramBot
+
+    try:
+        token = load("telegram")
+    except SecretError:
+        return
+    TelegramBot(ctx, token).start()
+    log.info("telegram bot started")
+
+
 def _hand_over(password: str) -> None:
     if DEV_PASSWORD_FILE.parent.is_dir():
         DEV_PASSWORD_FILE.write_text(password, encoding="utf-8")
@@ -190,6 +205,8 @@ def run_engine(cfg: Config, dev: bool = False) -> None:
                                  stop=stop, dev=dev, llm=llm)
                 server = ApiServer(create_app(ctx), cfg.api.port)
                 port = server.start()
+                if not dev:  # --dev runs on a restored backup: it must not answer the real chat
+                    _start_telegram(ctx, log)
                 log.info(f"engine started ({cfg.engine.extract_workers} extract workers)")
                 print(BANNER)
                 print(f"API on http://127.0.0.1:{port}")

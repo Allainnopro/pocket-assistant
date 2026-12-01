@@ -4,10 +4,11 @@ import { beforeEach, expect, test, vi, type Mock } from "vitest"
 import { AuthProvider } from "@/api/auth"
 import { fakeFetch } from "@/test/fakeFetch"
 import { inTheApp } from "@/test/tauri"
-import { Bar } from "./Bar"
+import { Bar, HIDE_MS } from "./Bar"
 
 type Reply = Record<string, unknown> | Error
 let proposal: Reply
+let hold: Promise<void> | null // makes the engine answer late
 let tools: Record<string, (args: Record<string, unknown>) => unknown>
 let invoke: Mock<(cmd: string, args?: Record<string, unknown>) => Promise<unknown>>
 
@@ -20,6 +21,7 @@ async function setup() {
     const path = new URL(request.url).pathname
     if (path === "/api/settings") return Response.json({})
     if (path === "/api/commands") {
+      await hold
       if (proposal instanceof Error) throw proposal
       return Response.json(proposal)
     }
@@ -41,27 +43,100 @@ async function setup() {
 
 beforeEach(() => {
   proposal = { offline: "error", say: "x" }
+  hold = null
   tools = {}
 })
 
-test("Enter pressed twice sends one request and runs the tool once", async () => {
+test("Enter pressed again while the request is pending sends nothing more", async () => {
   proposal = { id: 1, tool: "open_app", args: { name: "spotify" }, tier: "harmless", say: "Open Spotify" }
   const run = vi.fn(() => "Opened Spotify")
   tools["run_tool:open_app"] = run
+  let release = () => {}
+  hold = new Promise((resolve) => (release = resolve))
   const { calls, user } = await setup()
-  await user.type(screen.getByRole("textbox"), "open spotify")
-  await user.keyboard("{Enter}{Enter}")
-  await waitFor(() => expect(hidden()).toBe(true))
+  await user.type(screen.getByRole("textbox"), "open spotify{Enter}")
+  await user.type(screen.getByRole("textbox"), "open notepad{Enter}")
   expect(posts(calls, "/api/commands")).toHaveLength(1)
+  release()
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(1))
+  expect(posts(calls, "/api/commands")).toHaveLength(1)
+})
+
+test("Enter twice on a confirm row runs the tool once", async () => {
+  proposal = { id: 3, tool: "close_app", args: { name: "spotify" }, tier: "change", say: "Close Spotify?" }
+  tools["preview_tool:close_app"] = () => "Spotify"
+  let release = () => {}
+  const run = vi.fn(() => new Promise((resolve) => (release = () => resolve("Closed"))))
+  tools["run_tool:close_app"] = run
+  const { calls, user } = await setup()
+  await user.type(screen.getByRole("textbox"), "close spotify{Enter}")
+  await screen.findByText("Close Spotify?")
+  await user.keyboard("{Enter}{Enter}")
+  expect(run).toHaveBeenCalledTimes(1)
+  release()
+  await waitFor(() => expect(posts(calls, "/outcome")).toHaveLength(1))
   expect(run).toHaveBeenCalledTimes(1)
 })
+
+test("Esc while the engine is thinking: the late harmless answer runs nothing and is cancelled", async () => {
+  proposal = { id: 11, tool: "open_app", args: { name: "spotify" }, tier: "harmless", say: "Open Spotify" }
+  const run = vi.fn()
+  tools["run_tool:open_app"] = run
+  let release = () => {}
+  hold = new Promise((resolve) => (release = resolve))
+  const { calls, user } = await setup()
+  await user.type(screen.getByRole("textbox"), "open spotify{Enter}")
+  await user.keyboard("{Escape}")
+  release()
+  await waitFor(() => expect(posts(calls, "/outcome")).toHaveLength(1))
+  expect(await posts(calls, "/outcome")[0].json()).toMatchObject({ status: "cancelled" })
+  expect(new URL(posts(calls, "/outcome")[0].url).pathname).toBe("/api/commands/11/outcome")
+  expect(run).not.toHaveBeenCalled()
+})
+
+test("Esc while the engine is thinking: a late change proposal is cancelled, no preview", async () => {
+  proposal = { id: 12, tool: "close_app", args: { name: "spotify" }, tier: "change", say: "Close Spotify?" }
+  const preview = vi.fn()
+  tools["preview_tool:close_app"] = preview
+  let release = () => {}
+  hold = new Promise((resolve) => (release = resolve))
+  const { calls, user } = await setup()
+  await user.type(screen.getByRole("textbox"), "close spotify{Enter}")
+  await user.keyboard("{Escape}")
+  release()
+  await waitFor(() => expect(posts(calls, "/outcome")).toHaveLength(1))
+  expect(await posts(calls, "/outcome")[0].json()).toMatchObject({ status: "cancelled" })
+  expect(preview).not.toHaveBeenCalled()
+  expect(screen.queryByText("Close Spotify?")).not.toBeInTheDocument()
+})
+
+test("the result stays visible for a moment, then the bar hides", async () => {
+  proposal = { id: 7, tool: "open_app", args: { name: "spotify" }, tier: "harmless", say: "Open Spotify" }
+  tools["run_tool:open_app"] = () => "Opened Spotify"
+  const { user } = await setup()
+  await user.type(screen.getByRole("textbox"), "open spotify{Enter}")
+  expect(await screen.findByText("Opened Spotify")).toBeInTheDocument()
+  expect(hidden()).toBe(false)
+  await waitFor(() => expect(hidden()).toBe(true), { timeout: HIDE_MS + 1000 })
+})
+
+test("typing while the result is showing keeps the bar open", async () => {
+  proposal = { id: 7, tool: "open_app", args: { name: "spotify" }, tier: "harmless", say: "Open Spotify" }
+  tools["run_tool:open_app"] = () => "Opened Spotify"
+  const { user } = await setup()
+  await user.type(screen.getByRole("textbox"), "open spotify{Enter}")
+  await screen.findByText("Opened Spotify")
+  await user.type(screen.getByRole("textbox"), "a")
+  await new Promise((resolve) => setTimeout(resolve, HIDE_MS + 300))
+  expect(hidden()).toBe(false)
+}, 8000)
 
 test("a harmless proposal runs, posts ok, shows the result and hides the bar", async () => {
   proposal = { id: 7, tool: "open_app", args: { name: "spotify" }, tier: "harmless", say: "Open Spotify" }
   tools["run_tool:open_app"] = () => "Opened Spotify"
   const { calls, user } = await setup()
   await user.type(screen.getByRole("textbox"), "open spotify{Enter}")
-  await waitFor(() => expect(hidden()).toBe(true))
+  await waitFor(() => expect(posts(calls, "/outcome")).toHaveLength(1))
   expect(invoke).toHaveBeenCalledWith("run_tool", { tool: "open_app", args: { name: "spotify" } })
   const outcome = posts(calls, "/outcome")
   expect(outcome).toHaveLength(1)
@@ -179,4 +254,19 @@ test("find_file lists results; clicking one opens it by index", async () => {
   expect(hidden()).toBe(false)
   await user.click(second)
   expect(invoke).toHaveBeenCalledWith("open_found", { index: 1 })
+})
+
+test("two fast clicks on a file open it once", async () => {
+  proposal = { id: 9, tool: "find_file", args: { query: "cv" }, tier: "harmless", say: "Find cv" }
+  tools["run_tool:find_file"] = () => "cv.pdf	C:\a\cv.pdf"
+  const { user } = await setup()
+  await user.type(screen.getByRole("textbox"), "find cv{Enter}")
+  const row = await screen.findByRole("button", { name: /cv\.pdf/ })
+  let release = () => {}
+  invoke.mockImplementation(async (cmd) => {
+    if (cmd === "open_found") await new Promise<void>((resolve) => (release = resolve))
+  })
+  await user.dblClick(row)
+  release()
+  expect(invoke.mock.calls.filter((c) => c[0] === "open_found")).toHaveLength(1)
 })

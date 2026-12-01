@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { matchPattern } from "@/lib/patterns"
 import { invoke, type Connection } from "@/lib/tauri"
 
+export const HIDE_MS = 1500 // how long a finished run stays visible, like a toast
 const REQUEST_MS = 20_000 // longer than the engine's worst case (10 s AI + 5 s YouTube)
 const OFFLINE_NOTE = "AI offline: using simple commands"
 const CAPPED_NOTE = "AI paused (spending cap)"
@@ -34,6 +35,9 @@ export function Bar() {
   const [text, setText] = useState("")
   const [view, setView] = useState<View>({ kind: "idle" })
   const busy = useRef(false) // a second Enter while a request or run is in flight does nothing
+  const generation = useRef(0) // Esc or blur while the engine is thinking bumps this: the late answer is dropped
+  const asking = useRef(false) // true only while waiting for the engine or for the preview
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const input = useRef<HTMLInputElement>(null)
   const signedIn = useRef(false)
   signedIn.current = password !== null
@@ -79,6 +83,16 @@ export function Bar() {
   )
 
   const hide = useCallback(() => void invoke("hide_bar").catch(() => {}), [])
+  const keepOpen = () => clearTimeout(hideTimer.current)
+  useEffect(() => keepOpen, [])
+
+  /** Drop a request still waiting on the engine; its answer is cancelled when it arrives. */
+  const abandon = useCallback(() => {
+    if (!asking.current) return
+    generation.current++
+    asking.current = false
+    busy.current = false
+  }, [])
 
   const reset = useCallback(() => {
     setText("")
@@ -88,15 +102,19 @@ export function Bar() {
 
   const cancelConfirm = useCallback(() => {
     const v = viewRef.current
-    if (v.kind === "confirm") void outcome(v.run.id, "cancelled", "")
+    if (v.kind !== "confirm") return
+    viewRef.current = { kind: "idle" } // so Esc followed by the blur it causes posts only one outcome
+    void outcome(v.run.id, "cancelled", "")
   }, [outcome])
 
   // each time the bar is shown start clean; when it loses focus an open confirm is withdrawn
   useEffect(() => {
     const onFocus = () => {
+      keepOpen()
       if (!busy.current) reset()
     }
     const onBlur = () => {
+      abandon()
       cancelConfirm()
       if (viewRef.current.kind === "confirm") setView({ kind: "idle" })
     }
@@ -106,7 +124,7 @@ export function Bar() {
       window.removeEventListener("focus", onFocus)
       window.removeEventListener("blur", onBlur)
     }
-  }, [reset, cancelConfirm])
+  }, [reset, cancelConfirm, abandon])
 
   async function run(r: Run, note?: string) {
     try {
@@ -114,21 +132,22 @@ export function Bar() {
       void outcome(r.id, "ok", done)
       if (r.tool === "find_file") return setView({ kind: "files", files: parseFiles(done), selected: 0 })
       setView({ kind: "say", text: done, note })
-      hide()
+      hideTimer.current = setTimeout(hide, HIDE_MS)
     } catch (error) {
       void outcome(r.id, "failed", reason(error))
       setView({ kind: "say", text: reason(error), note, failed: true })
     }
   }
 
-  async function propose(r: Run & { id: number }, tier: string | null | undefined) {
+  async function propose(r: Run & { id: number }, tier: string | null | undefined, generationAtStart: number) {
     if (tier !== "change") return run(r)
     try {
       const windows = await invoke<string>("preview_tool", { tool: r.tool, args: r.args })
+      if (generationAtStart !== generation.current) return void outcome(r.id, "cancelled", "")
       setView({ kind: "confirm", run: r, windows })
     } catch (error) {
       void outcome(r.id, "refused", reason(error))
-      setView({ kind: "say", text: reason(error), failed: true })
+      if (generationAtStart === generation.current) setView({ kind: "say", text: reason(error), failed: true })
     }
   }
 
@@ -142,6 +161,10 @@ export function Bar() {
     const command = text.trim()
     if (!command || busy.current) return
     busy.current = true
+    asking.current = true
+    keepOpen()
+    const mine = generation.current
+    const dropped = () => mine !== generation.current // Esc or blur came while we waited
     setText("") // also stops a late second Enter from sending the same text again
     try {
       if (!signedIn.current) return await offline(command, OFFLINE_NOTE)
@@ -153,12 +176,18 @@ export function Bar() {
       } catch {
         data = undefined
       }
+      if (dropped()) return void (data && "id" in data && outcome(data.id, "cancelled", ""))
+      asking.current = false
       if (!data) return await offline(command, OFFLINE_NOTE)
       if ("offline" in data) return await offline(command, data.offline === "capped" ? CAPPED_NOTE : OFFLINE_NOTE)
       if (data.tool === null) return setView({ kind: "say", text: data.say })
-      await propose({ id: data.id, tool: data.tool, args: data.args ?? {}, say: data.say }, data.tier)
+      asking.current = data.tier === "change"
+      await propose({ id: data.id, tool: data.tool, args: data.args ?? {}, say: data.say }, data.tier, mine)
     } finally {
-      busy.current = false
+      if (!dropped()) {
+        asking.current = false
+        busy.current = false
+      }
     }
   }
 
@@ -175,17 +204,22 @@ export function Bar() {
 
   async function open(index: number) {
     if (busy.current) return
+    busy.current = true
     try {
       await invoke("open_found", { index })
       hide()
     } catch (error) {
       setView({ kind: "say", text: reason(error), failed: true })
+    } finally {
+      busy.current = false
     }
   }
 
   function onKeyDown(event: KeyboardEvent) {
+    keepOpen() // typing during the result's moment on screen keeps the bar
     if (event.key === "Escape") {
       event.preventDefault()
+      abandon()
       cancelConfirm()
       reset()
       hide()
@@ -211,7 +245,7 @@ export function Bar() {
               <p className="font-medium">{view.run.say}</p>
               <p className="truncate text-xs text-mist-2">{view.windows}</p>
             </div>
-            <Button size="sm" data-selected="true" onClick={() => void confirm()} className="border border-primary font-medium disabled:opacity-80">
+            <Button size="sm" data-selected="true" onClick={() => void confirm()} className="border border-mist font-medium ring-2 ring-mist/40 disabled:opacity-80">
               Confirm (Enter)
             </Button>
           </div>
@@ -227,7 +261,7 @@ export function Bar() {
             {view.files.map((file, i) => (
               <li key={file.path}>
                 <button type="button" data-selected={i === view.selected} onClick={() => void open(i)}
-                        className="block w-full px-3 py-1.5 text-left hover:bg-hover data-[selected=true]:bg-hover data-[selected=true]:shadow-[inset_2px_0_0_var(--color-mist)]">
+                        className="block w-full px-3 py-1.5 text-left data-[selected=false]:hover:bg-hover data-[selected=true]:bg-line data-[selected=true]:shadow-[inset_3px_0_0_var(--color-mist)]">
                   <span className="block truncate">{file.name}</span>
                   <span className="block truncate text-xs text-mist-2">{file.path}</span>
                 </button>

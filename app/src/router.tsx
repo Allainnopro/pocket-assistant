@@ -1,7 +1,6 @@
 import type { RouteObject } from "react-router"
 import { createHashRouter } from "react-router"
 import { Shell } from "./components/Shell"
-import { Bar } from "./views/Bar"
 import { Emails } from "./views/Emails"
 import { Opportunities } from "./views/Opportunities"
 import { Reports } from "./views/Reports"
@@ -21,8 +20,6 @@ export const routes: RouteObject[] = [
       { path: "settings", Component: Settings },
     ],
   },
-  // the command bar is its own window: no dashboard layout around it
-  { path: "/bar", Component: Bar },
 ]
 
 /** A hash router: M4 serves these files from Tauri, with no server to send every path to index.html. */

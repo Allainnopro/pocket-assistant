@@ -19,6 +19,12 @@ declare global {
 /** What the app remembers about the engine: its base URL and this computer's device key (app/src-tauri). */
 export type Connection = { baseUrl: string; key: string }
 
+/** The command bar's window loads `index.html#/bar`. main.tsx picks the bar or the dashboard once, so no dashboard
+ * route can ever render without the login gate. */
+export function isBarHash(hash: string): boolean {
+  return /^#\/bar(\?.*)?$/.test(hash)
+}
+
 export function isTauri(): boolean {
   return typeof window !== "undefined" && typeof window.__TAURI__?.core?.invoke === "function"
 }

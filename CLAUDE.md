@@ -66,6 +66,7 @@ Collectors (scheduled) -> Brain pipeline -> Memory (SQLite) -> Faces (chibi, Tel
 ```
 src/assistant/  models.py config.py gmail_imap.py gmail_message.py parser.py store.py cli.py
                 commands.py (bar command to tool call) youtube.py (video search) engine/api_commands.py (command endpoints)
+                platforms.json (where play/search go; shared with tools.rs and patterns.ts)
 app/            the dashboard (React + Vite); app/src-tauri/ the desktop app (Tauri 2: tray, connects to the engine)
                 app/src-tauri/src/tools.rs (the laptop tools and their confirms), settings.rs (per-machine hotkey)
 app/src/        views/Bar.tsx (the hotkey command bar), lib/patterns.ts (offline command patterns)

@@ -217,7 +217,7 @@ test("tool null shows the reply and runs nothing", async () => {
 test("engine unreachable: patterns run once, with the AI offline note", async () => {
   proposal = new TypeError("Failed to fetch")
   const run = vi.fn(() => "Opened YouTube")
-  tools["run_tool:play_youtube"] = run
+  tools["run_tool:play"] = run
   const { calls, user } = await setup()
   await user.type(screen.getByRole("textbox"), "play Để Ai Cần{Enter}")
   await waitFor(() => expect(run).toHaveBeenCalledTimes(1))

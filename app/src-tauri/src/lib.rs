@@ -307,7 +307,9 @@ pub fn run() {
             hotkey_error,
             hide_bar,
             tools::run_tool,
-            tools::refresh_apps
+            tools::refresh_apps,
+            tools::open_found,
+            tools::preview_tool
         ])
         .on_window_event(|window, event| {
             // closing the dashboard only hides it: it opens again instantly from the tray

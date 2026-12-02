@@ -113,7 +113,8 @@ def test_not_paired_or_no_token_sends_nothing(api):
 
 def at_laptop(api):
     did, _ = api.pair("laptop")
-    api.store.conn.execute("UPDATE devices SET active_at = ? WHERE id = ?", (api.clock().isoformat(), did))
+    now = api.clock().isoformat(timespec="seconds")
+    api.store.conn.execute("UPDATE devices SET active_at = ?, seen_at = ? WHERE id = ?", (now, now, did))
     api.store.conn.commit()
     return did
 

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel
+from typing import Annotated
+
+from pydantic import BaseModel, Field
 
 from .api_deps import Authorized, Ctx, Db
 from .presence import note_presence
@@ -37,12 +39,12 @@ def claim_command(command_id: int, who: Authorized, ctx: Ctx, db: Db) -> dict[st
 
 
 class PresenceIn(BaseModel):
-    active: bool  # keyboard or mouse input on this machine in the last few minutes
+    idle_seconds: Annotated[int, Field(ge=0, le=31_536_000)]  # since the last keyboard or mouse input here
 
 
 @router.post("/api/presence")
 def presence(body: PresenceIn, who: Authorized, ctx: Ctx, db: Db) -> RemoteOut:
     if who.device_id is None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only a paired machine reports presence.")
-    note_presence(db, who.device_id, body.active, ctx.clock())
+    note_presence(db, who.device_id, body.idle_seconds, ctx.clock())
     return RemoteOut(device_id=who.device_id)

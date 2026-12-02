@@ -2344,14 +2344,16 @@
       },
       "PresenceIn": {
         "properties": {
-          "active": {
-            "type": "boolean",
-            "title": "Active"
+          "idle_seconds": {
+            "type": "integer",
+            "maximum": 31536000.0,
+            "minimum": 0.0,
+            "title": "Idle Seconds"
           }
         },
         "type": "object",
         "required": [
-          "active"
+          "idle_seconds"
         ],
         "title": "PresenceIn"
       },

@@ -12,20 +12,25 @@ from ..store import Store
 from .events import EventBus
 
 PRESENT_FOR = timedelta(minutes=5)
+REPORTING_WITHIN = timedelta(seconds=90)  # the app reports every 60 s: one missed beat and it isn't there
 PC_LINE_CHARS = 160
 
 
-def note_presence(db: Store, device_id: int, active: bool, now: datetime) -> None:
-    if active:
-        db.conn.execute("UPDATE devices SET active_at = ? WHERE id = ?", (now.isoformat(timespec="seconds"), device_id))
-        db.conn.commit()
+def note_presence(db: Store, device_id: int, idle_seconds: int, now: datetime) -> None:
+    """Store when this machine last had input (not when it reported) and that it reported."""
+    last_input = now - timedelta(seconds=idle_seconds)
+    db.conn.execute("UPDATE devices SET active_at = ?, seen_at = ? WHERE id = ?",
+                    (last_input.isoformat(timespec="seconds"), now.isoformat(timespec="seconds"), device_id))
+    db.conn.commit()
 
 
 def at_pc(db: Store, now: datetime):
-    """The device the owner used last, if within PRESENT_FOR; else None."""
+    """The device with the latest input within PRESENT_FOR whose app is still reporting; else None."""
     return db.conn.execute(
-        "SELECT id, name, active_at FROM devices WHERE revoked_at IS NULL AND active_at >= ? "
-        "ORDER BY active_at DESC LIMIT 1", ((now - PRESENT_FOR).isoformat(timespec="seconds"),)).fetchone()
+        "SELECT id, name, active_at FROM devices WHERE revoked_at IS NULL AND active_at >= ? AND seen_at >= ? "
+        "ORDER BY active_at DESC LIMIT 1",
+        ((now - PRESENT_FOR).isoformat(timespec="seconds"), (now - REPORTING_WITHIN).isoformat(timespec="seconds"))
+    ).fetchone()
 
 
 def deliver(db: Store, bus: EventBus, *, pc_line: str, telegram_html: str, urgent: bool, now: datetime,

@@ -179,9 +179,15 @@ fn place_and_show_bar(app: &AppHandle, focus: bool) {
         let _ = bar.set_position(PhysicalPosition::new(x, y));
     }
     *app.state::<BarShownAt>().0.lock().expect("bar shown lock") = Some(std::time::Instant::now());
-    let _ = bar.show();
     if focus {
+        let _ = bar.show();
         let _ = bar.set_focus();
+    } else if let Ok(hwnd) = bar.hwnd() {
+        // Tauri's show() is ShowWindow(SW_SHOW), which activates the window and takes the keyboard; an alert must
+        // not, so it shows without activating.
+        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+        // SAFETY: `hwnd` is this app's own live bar window.
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
     }
 }
 

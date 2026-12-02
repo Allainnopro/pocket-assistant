@@ -80,17 +80,11 @@ data: ${JSON.stringify({ device_id: deviceId, text: "Morning briefing: 2 deadlin
 
 `
 
-test("the bar reports presence from the idle time", async () => {
+test("the bar reports the idle time itself, so the engine knows when input last happened", async () => {
+  idle = 12
   const { calls } = await setup()
   await waitFor(() => expect(posts(calls, "/api/presence")).toHaveLength(1))
-  expect(await posts(calls, "/api/presence")[0].clone().json()).toEqual({ active: true })
-})
-
-test("an idle machine reports itself away", async () => {
-  idle = 600
-  const { calls } = await setup()
-  await waitFor(() => expect(posts(calls, "/api/presence")).toHaveLength(1))
-  expect(await posts(calls, "/api/presence")[0].clone().json()).toEqual({ active: false })
+  expect(await posts(calls, "/api/presence")[0].clone().json()).toEqual({ idle_seconds: 12 })
 })
 
 test("an alert for this machine shows quietly, never taking focus, and Open opens the dashboard", async () => {

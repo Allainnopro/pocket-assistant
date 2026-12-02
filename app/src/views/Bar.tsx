@@ -9,7 +9,7 @@ import { invoke, listen, type Connection } from "@/lib/tauri"
 
 export const HIDE_MS = 1500 // how long a finished run stays visible, like a toast
 const PRESENCE_MS = 60_000 // how often this machine tells the engine whether it's in use
-const ACTIVE_SECONDS = 300 // input this recent means the owner is here
+const AWAY_SECONDS = 86_400 // an unreadable or very long idle time is reported as a day
 const ALERT_HIDE_MS = 8_000
 const ALERT_WAIT_MS = 2_000 // an alert waits while the owner is using the bar…
 const ALERT_WAIT_TRIES = 30 // …for up to a minute
@@ -214,8 +214,9 @@ export function Bar() {
     let mine: number | null = null
     const controller = new AbortController()
     async function report() {
-      const idle = await invoke<number>("idle_seconds").catch(() => Number.POSITIVE_INFINITY)
-      const { data } = await client.POST("/api/presence", { body: { active: idle < ACTIVE_SECONDS } })
+      // the engine stores when input last happened (now minus this), so "away" means five minutes since input
+      const idle = await invoke<number>("idle_seconds").catch(() => AWAY_SECONDS)
+      const { data } = await client.POST("/api/presence", { body: { idle_seconds: Math.min(idle, AWAY_SECONDS) } })
         .catch(() => ({ data: undefined }))
       if (data) mine = data.device_id
     }

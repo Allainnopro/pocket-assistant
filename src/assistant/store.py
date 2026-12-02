@@ -344,7 +344,8 @@ def _v13_remote(conn: sqlite3.Connection) -> None:
 
 def _v14_presence_reports(conn: sqlite3.Connection) -> None:
     """M6 part 2c: when each device last had keyboard or mouse input, and which reports went out."""
-    conn.execute("ALTER TABLE devices ADD COLUMN active_at TEXT")
+    conn.execute("ALTER TABLE devices ADD COLUMN active_at TEXT")  # the last keyboard or mouse input
+    conn.execute("ALTER TABLE devices ADD COLUMN seen_at TEXT")  # the last presence report: is the app there
     conn.execute(
         """CREATE TABLE reports_sent (
                kind TEXT NOT NULL CHECK (kind IN ('morning', 'evening', 'weekly')),

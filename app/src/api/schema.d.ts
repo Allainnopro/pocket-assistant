@@ -863,8 +863,8 @@ export interface components {
         };
         /** PresenceIn */
         PresenceIn: {
-            /** Active */
-            active: boolean;
+            /** Idle Seconds */
+            idle_seconds: number;
         };
         /** ProfileFilter */
         ProfileFilter: {

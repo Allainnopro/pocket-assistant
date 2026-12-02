@@ -8,6 +8,11 @@ import { matchPattern } from "@/lib/patterns"
 import { invoke, listen, type Connection } from "@/lib/tauri"
 
 export const HIDE_MS = 1500 // how long a finished run stays visible, like a toast
+const PRESENCE_MS = 60_000 // how often this machine tells the engine whether it's in use
+const AWAY_SECONDS = 86_400 // an unreadable or very long idle time is reported as a day
+const ALERT_HIDE_MS = 8_000
+const ALERT_WAIT_MS = 2_000 // an alert waits while the owner is using the bar…
+const ALERT_WAIT_TRIES = 30 // …for up to a minute
 const REQUEST_MS = 20_000 // longer than the engine's worst case (10 s AI + 5 s YouTube)
 const OFFLINE_NOTE = "AI offline: using simple commands"
 const CAPPED_NOTE = "AI paused (spending cap)"
@@ -15,7 +20,7 @@ const CAPPED_NOTE = "AI paused (spending cap)"
 type Run = { id: number | null; tool: string; args: Record<string, unknown>; say: string }
 type View =
   | { kind: "idle" }
-  | { kind: "say"; text: string; note?: string; failed?: boolean }
+  | { kind: "say"; text: string; note?: string; failed?: boolean; open?: boolean }
   | { kind: "confirm"; run: Run & { id: number }; windows: string }
   | { kind: "files"; files: { name: string; path: string }[]; selected: number }
 
@@ -189,6 +194,50 @@ export function Bar() {
   }
   const runRemoteRef = useRef(runRemote)
   runRemoteRef.current = runRemote
+
+  // Presence (M6 part 2c): tell the engine whether this machine is in use, once a minute, and show the alerts it
+  // routes here. An alert never takes focus, and waits while the owner is using the bar.
+  async function showAlert(alert: { text: string; open: string | null }, tries = 0) {
+    if (busy.current || asking.current || viewRef.current.kind === "confirm" || viewRef.current.kind === "files") {
+      if (tries < ALERT_WAIT_TRIES) setTimeout(() => void showAlert(alert, tries + 1), ALERT_WAIT_MS)
+      return
+    }
+    await invoke("show_bar_quietly").catch(() => {})
+    setView({ kind: "say", text: alert.text, open: alert.open !== null })
+    clearTimeout(hideTimer.current)
+    hideTimer.current = setTimeout(hide, ALERT_HIDE_MS)
+  }
+  const showAlertRef = useRef(showAlert)
+  showAlertRef.current = showAlert
+  useEffect(() => {
+    if (signedOut) return
+    let mine: number | null = null
+    const controller = new AbortController()
+    async function report() {
+      // the engine stores when input last happened (now minus this), so "away" means five minutes since input
+      const idle = await invoke<number>("idle_seconds").catch(() => AWAY_SECONDS)
+      const { data } = await client.POST("/api/presence", { body: { idle_seconds: Math.min(idle, AWAY_SECONDS) } })
+        .catch(() => ({ data: undefined }))
+      if (data) mine = data.device_id
+    }
+    const timer = setInterval(() => void report(), PRESENCE_MS)
+    // listen only once this machine knows its own id, so no early alert is dropped
+    void report().then(() => controller.signal.aborted || connectEvents({
+      fetch: authFetch,
+      url: `${baseUrl}/api/events`,
+      getPassword: () => password,
+      onEvent: (event) => {
+        if (event.kind === "pc_alert" && mine !== null && event.device_id === mine) void showAlertRef.current(event)
+      },
+      onReconnect: () => {},
+      onUnauthorized: () => controller.abort(),
+      signal: controller.signal,
+    }))
+    return () => {
+      clearInterval(timer)
+      controller.abort()
+    }
+  }, [signedOut, client, baseUrl, authFetch, password])
   useEffect(() => {
     if (signedOut) return
     let events: AbortController | null = null
@@ -344,6 +393,11 @@ export function Bar() {
           <div className="border-b border-line px-3 py-2">
             <p className={cn(view.failed && "text-alert")}>{view.text}</p>
             {view.note && <p className="text-xs text-mist-2">{view.note}</p>}
+            {view.open && (
+              <Button size="xs" variant="outline" className="mt-1.5" onClick={() => void invoke("open_dashboard").catch(() => {})}>
+                Open
+              </Button>
+            )}
           </div>
         )}
         {view.kind === "files" && (

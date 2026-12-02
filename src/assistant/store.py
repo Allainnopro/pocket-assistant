@@ -342,6 +342,20 @@ def _v13_remote(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE commands ADD COLUMN claimed_at TEXT")  # a remote command its machine began to run
 
 
+def _v14_presence_reports(conn: sqlite3.Connection) -> None:
+    """M6 part 2c: when each device last had keyboard or mouse input, and which reports went out."""
+    conn.execute("ALTER TABLE devices ADD COLUMN active_at TEXT")  # the last keyboard or mouse input
+    conn.execute("ALTER TABLE devices ADD COLUMN seen_at TEXT")  # the last presence report: is the app there
+    conn.execute(
+        """CREATE TABLE reports_sent (
+               kind TEXT NOT NULL CHECK (kind IN ('morning', 'evening', 'weekly')),
+               period TEXT NOT NULL,
+               sent_at TEXT NOT NULL,
+               PRIMARY KEY (kind, period)
+           )"""
+    )
+
+
 MIGRATIONS: list[Migration] = [
     Migration("v1: drop recipient lists and own sent mail", _v1_drop_recipient_lists),
     Migration("v2: vacuum away the dropped data", _v2_vacuum, transactional=False),
@@ -356,6 +370,7 @@ MIGRATIONS: list[Migration] = [
     Migration("v11: commands", _v11_commands),
     Migration("v12: telegram alerts", _v12_telegram_alerts),
     Migration("v13: remote mode", _v13_remote),
+    Migration("v14: presence and reports", _v14_presence_reports),
 ]
 
 BODY_RETENTION_DAYS = 7

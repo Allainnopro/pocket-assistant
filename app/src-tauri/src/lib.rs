@@ -157,6 +157,11 @@ fn hotkey_file() -> Result<PathBuf, String> {
 
 /// The bar goes bottom-right of the work area of the monitor the mouse is on, then shows and takes focus.
 fn show_bar(app: &AppHandle) {
+    place_and_show_bar(app, true);
+}
+
+/// Shows the bar bottom-right; `focus` false for alerts, so typing elsewhere isn't interrupted.
+fn place_and_show_bar(app: &AppHandle, focus: bool) {
     let Some(bar) = app.get_webview_window(BAR) else { return };
     let monitor = app
         .cursor_position()
@@ -174,8 +179,16 @@ fn show_bar(app: &AppHandle) {
         let _ = bar.set_position(PhysicalPosition::new(x, y));
     }
     *app.state::<BarShownAt>().0.lock().expect("bar shown lock") = Some(std::time::Instant::now());
-    let _ = bar.show();
-    let _ = bar.set_focus();
+    if focus {
+        let _ = bar.show();
+        let _ = bar.set_focus();
+    } else if let Ok(hwnd) = bar.hwnd() {
+        // Tauri's show() is ShowWindow(SW_SHOW), which activates the window and takes the keyboard; an alert must
+        // not, so it shows without activating.
+        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+        // SAFETY: `hwnd` is this app's own live bar window.
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+    }
 }
 
 fn register_hotkey(app: &AppHandle, combo: &str) -> Result<(), String> {
@@ -264,6 +277,32 @@ fn set_remote(app: AppHandle, on: bool) -> Result<(), String> {
 #[tauri::command]
 fn reveal_bar(app: AppHandle) {
     show_bar(&app);
+}
+
+/// Seconds since the last keyboard or mouse input on this machine (a time only, never what was typed).
+#[tauri::command]
+fn idle_seconds() -> u32 {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    // SAFETY: `info` is a valid LASTINPUTINFO with cbSize set, as the call requires.
+    if !unsafe { GetLastInputInfo(&mut info) }.as_bool() {
+        return u32::MAX;
+    }
+    // SAFETY: no arguments. Both are 32-bit tick counts, so the wrapping difference survives the 49-day rollover.
+    unsafe { GetTickCount() }.wrapping_sub(info.dwTime) / 1000
+}
+
+/// An alert from the engine: the bar shows without taking focus.
+#[tauri::command]
+fn show_bar_quietly(app: AppHandle) {
+    place_and_show_bar(&app, false);
+}
+
+/// "Open" on a report line: the dashboard comes up.
+#[tauri::command]
+fn open_dashboard(app: AppHandle) {
+    show_dashboard(&app);
 }
 
 /// This computer's name, which the Spotify app also uses as its device name.
@@ -369,6 +408,9 @@ pub fn run() {
             get_remote,
             set_remote,
             reveal_bar,
+            idle_seconds,
+            show_bar_quietly,
+            open_dashboard,
             tools::run_tool,
             tools::refresh_apps,
             tools::open_found,
@@ -442,7 +484,7 @@ mod tests {
         // the bar runs laptop tools and reads the connection; it can't change settings or keys
         assert_eq!(granted(include_str!("../capabilities/bar.json")),
             set(&["load_connection", "hide_bar", "run_tool", "preview_tool", "open_found", "machine_name",
-                  "get_remote", "set_remote", "reveal_bar"]));
+                  "get_remote", "set_remote", "reveal_bar", "idle_seconds", "show_bar_quietly", "open_dashboard"]));
         // the dashboard manages the connection, backups and the hotkey; it can't run laptop tools
         assert_eq!(granted(include_str!("../capabilities/default.json")),
             set(&["load_connection", "check_address", "legacy_key", "save_connection", "forget_connection",

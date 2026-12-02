@@ -13,6 +13,7 @@ let remoteOn: boolean
 let stream: string // what /api/events sends, as SSE text
 let streamGate: Promise<void> | null // holds /api/events until released
 let claimStatus: number
+let idle: number
 let hold: Promise<void> | null // makes the engine answer late
 let tools: Record<string, (args: Record<string, unknown>) => unknown>
 let invoke: Mock<(cmd: string, args?: Record<string, unknown>) => Promise<unknown>>
@@ -34,7 +35,7 @@ async function setup(override?: (cmd: string) => Promise<unknown>) {
       return Response.json(proposal)
     }
     if (path === "/api/spotify/play") return spotifyReply.clone()
-    if (path === "/api/remote") return Response.json({ device_id: 7 })
+    if (path === "/api/remote" || path === "/api/presence") return Response.json({ device_id: 7 })
     if (path === "/api/events") {
       await streamGate
       return new Response(stream, { headers: { "Content-Type": "text/event-stream" } })
@@ -48,7 +49,8 @@ async function setup(override?: (cmd: string) => Promise<unknown>) {
     if (cmd === "hide_bar" || cmd === "open_found") return undefined
     if (cmd === "machine_name") return "LAPTOP-X"
     if (cmd === "get_remote") return remoteOn
-    if (cmd === "reveal_bar") return undefined
+    if (cmd === "reveal_bar" || cmd === "show_bar_quietly" || cmd === "open_dashboard") return undefined
+    if (cmd === "idle_seconds") return idle
     const tool = tools[`${cmd}:${args?.tool}`]
     if (!tool) throw new Error(`unexpected ${cmd}`)
     return tool(args?.args as Record<string, unknown>)
@@ -69,6 +71,38 @@ beforeEach(() => {
   stream = ""
   streamGate = null
   claimStatus = 200
+  idle = 12
+})
+
+const alertEvent = (deviceId: number, open: string | null = "today") =>
+  `event: pc_alert
+data: ${JSON.stringify({ device_id: deviceId, text: "Morning briefing: 2 deadlines soon", open })}
+
+`
+
+test("the bar reports the idle time itself, so the engine knows when input last happened", async () => {
+  idle = 12
+  const { calls } = await setup()
+  await waitFor(() => expect(posts(calls, "/api/presence")).toHaveLength(1))
+  expect(await posts(calls, "/api/presence")[0].clone().json()).toEqual({ idle_seconds: 12 })
+})
+
+test("an alert for this machine shows quietly, never taking focus, and Open opens the dashboard", async () => {
+  stream = alertEvent(7)
+  const { user } = await setup()
+  expect(await screen.findByText("Morning briefing: 2 deadlines soon")).toBeInTheDocument()
+  expect(invoke.mock.calls.some((c) => c[0] === "show_bar_quietly")).toBe(true)
+  expect(invoke.mock.calls.some((c) => c[0] === "reveal_bar")).toBe(false)
+  await user.click(screen.getByRole("button", { name: "Open" }))
+  expect(invoke).toHaveBeenCalledWith("open_dashboard", undefined)
+})
+
+test("an alert for another machine is ignored", async () => {
+  stream = alertEvent(99)
+  const { calls } = await setup()
+  await waitFor(() => expect(calls.some((c) => new URL(c.url).pathname === "/api/events")).toBe(true))
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+  expect(screen.queryByText("Morning briefing: 2 deadlines soon")).toBeNull()
 })
 
 const remoteEvent = (deviceId: number) =>
@@ -124,6 +158,7 @@ test("a remote command never replaces a confirm the owner is looking at", async 
 
 test("switching remote mode off before the first switch settles leaves no listener", async () => {  // final review 3
   remoteOn = true
+  stream = remoteEvent(7)
   let releaseGet = () => {}
   const held = new Promise<void>((resolve) => (releaseGet = resolve))
   const { calls } = await setup(async (cmd) => {
@@ -135,7 +170,7 @@ test("switching remote mode off before the first switch settles leaves no listen
   releaseGet()
   await waitFor(() => expect(posts(calls, "/api/remote").length).toBeGreaterThanOrEqual(1))
   await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
-  expect(calls.some((c) => new URL(c.url).pathname === "/api/events")).toBe(false)
+  expect(posts(calls, "/api/commands/31/claim")).toHaveLength(0)  // no remote listener survived
 })
 
 test("a Telegram command for another machine is ignored", async () => {
@@ -149,11 +184,15 @@ test("a Telegram command for another machine is ignored", async () => {
   expect(run).not.toHaveBeenCalled()
 })
 
-test("with remote mode off the bar says so to the engine and opens no event stream", async () => {
+test("with remote mode off the bar says so and ignores remote commands", async () => {
+  stream = remoteEvent(7)
+  const run = vi.fn(() => "Opened Notepad")
+  tools["run_tool:open_app"] = run
   const { calls } = await setup()
   await waitFor(() => expect(posts(calls, "/api/remote")).toHaveLength(1))
   expect(await posts(calls, "/api/remote")[0].clone().json()).toEqual({ on: false })
-  expect(calls.some((c) => new URL(c.url).pathname === "/api/events")).toBe(false)
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+  expect(run).not.toHaveBeenCalled()
 })
 
 const TRACK = "spotify:track:" + "A".repeat(22)

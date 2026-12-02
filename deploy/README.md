@@ -299,6 +299,17 @@ Needs Spotify Premium on the account that owns the developer app.
 4. Only harmless commands run remotely; closing apps or arranging windows answers "That needs a confirm at the
    laptop". A command no machine takes within a minute expires and the bot says so.
 
+### Alerts where you are, and reports (M6 part 2c)
+
+1. Update the engine (migration v14 adds `devices.active_at` and a `reports_sent` table), then rebuild both apps.
+2. Each app tells the engine once a minute whether that computer had keyboard or mouse input in the last 5 minutes
+   (only the time, never what was typed). If one did, you count as "at a PC" and that computer is the target.
+3. At a PC: deadline alerts and reports pop up in the bar bottom-right without taking focus, and hide after
+   8 seconds; a report has an **Open** button for the dashboard. Away: they go to Telegram. Urgent emails go to both.
+4. Reports: morning briefing at 07:30, evening wrap-up at 21:30, weekly review on Sunday at 20:00 (Ho Chi Minh City
+   time). Each goes once; if the engine was down at that time it goes later the same day (week), never the next.
+   Nothing between 23:00 and 07:00.
+
 ## Backups and restoring one
 
 The engine saves a copy every night at 03:00 (Ho Chi Minh City time) to

@@ -39,6 +39,7 @@ from .lock import EngineLock, lock_path
 from .logs import setup_logging, stop_logging
 from .scheduler import Scheduler
 from .remote import EXPIRE_EVERY, expire
+from .reports import REPORT_EVERY, ReportsJob
 from .telegram_alerts import ALERT_EVERY, AlertJob
 
 SWEEP_EVERY = timedelta(hours=1)
@@ -90,6 +91,7 @@ class Engine:
                 ("backup", BACKUP_EVERY, BackupJob(cfg.db_path, backup_folder(cfg), bus, say)),
                 ("telegram_alerts", ALERT_EVERY, AlertJob(self.store, cfg, bus, say)),
                 ("remote_expiry", EXPIRE_EVERY, lambda now: expire(self.store, now)),
+                ("reports", REPORT_EVERY, ReportsJob(self.store, cfg, bus)),
             ]
         jobs.append(("profile_watch", PROFILE_EVERY, ProfileWatchJob(self.store, cfg, self.holder, bus, say)))
         for name, every, job in jobs:

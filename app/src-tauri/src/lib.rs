@@ -1,5 +1,6 @@
 //! Pocket Assistant's desktop app: a tray icon and the dashboard window, a viewer of the engine on the cloud VM.
 
+mod autostart;
 pub mod settings;
 pub mod tools;
 
@@ -328,12 +329,29 @@ fn show_dashboard(app: &AppHandle) {
 
 /// On by default: a release build turns it on at its first start, and enabling again records this exe's path,
 /// so the newest release build is the one started. Debug builds never touch it. Returns whether it is on.
+/// It is a Task Scheduler task now (sign-in and every unlock); the old Run entry is removed.
 fn autostart_at_launch(app: &AppHandle, first_run: bool) -> bool {
-    let manager = app.autolaunch();
-    if cfg!(not(debug_assertions)) && (first_run || manager.is_enabled().unwrap_or(false)) {
-        let _ = manager.enable();
+    let old = app.autolaunch();
+    let was_on = old.is_enabled().unwrap_or(false);
+    if cfg!(not(debug_assertions)) && (first_run || was_on || autostart::is_enabled())
+        && autostart::enable(AUTOSTART_ARG).is_ok() && was_on
+    {
+        let _ = old.disable();
     }
-    manager.is_enabled().unwrap_or(false)
+    autostart::is_enabled()
+}
+
+/// A launch by the task or the old Run entry: stay in the tray, and do nothing if the app already runs.
+fn is_autostart(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == AUTOSTART_ARG)
+}
+
+/// Asks Windows to start the app again after an updater (Restart Manager) closes it; not after a crash or hang.
+fn restart_after_updates() {
+    use windows::core::HSTRING;
+    use windows::Win32::System::Recovery::{RegisterApplicationRestart, RESTART_NO_CRASH, RESTART_NO_HANG};
+    // SAFETY: a plain call with an owned wide string that lives across it.
+    let _ = unsafe { RegisterApplicationRestart(&HSTRING::from(AUTOSTART_ARG), RESTART_NO_CRASH | RESTART_NO_HANG) };
 }
 
 fn build_tray(app: &AppHandle, starts_with_windows: bool) -> tauri::Result<()> {
@@ -363,9 +381,9 @@ fn build_tray(app: &AppHandle, starts_with_windows: bool) -> tauri::Result<()> {
             let _ = set_remote(app.clone(), !get_remote());
         }
         "autostart" => {
-            let manager = app.autolaunch();
-            let _ = if manager.is_enabled().unwrap_or(false) { manager.disable() } else { manager.enable() };
-            let _ = autostart.set_checked(manager.is_enabled().unwrap_or(false));
+            let _ = if autostart::is_enabled() { autostart::disable() } else { autostart::enable(AUTOSTART_ARG) };
+            let _ = app.autolaunch().disable(); // the old Run entry never comes back
+            let _ = autostart.set_checked(autostart::is_enabled());
         }
         "forget" => {
             if forget(app).is_ok() {
@@ -383,7 +401,11 @@ fn build_tray(app: &AppHandle, starts_with_windows: bool) -> tauri::Result<()> {
 pub fn run() {
     tauri::Builder::default()
         // first: a second launch only shows this one's dashboard
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_dashboard(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !is_autostart(&args) {
+                show_dashboard(app); // a click on the app opens it; the unlock task's start does nothing
+            }
+        }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART_ARG])))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -450,11 +472,12 @@ pub fn run() {
                 let _ = std::fs::write(&marker, b"");
             }
             let starts_with_windows = autostart_at_launch(app.handle(), first_run);
+            restart_after_updates();
             build_tray(app.handle(), starts_with_windows)?;
             keep_awake(get_remote()); // remote mode left on before a restart stays on, awake included
             let registered = register_hotkey(app.handle(), &get_hotkey());
             note_hotkey(app.handle(), &registered);
-            if !std::env::args().any(|arg| arg == AUTOSTART_ARG) {
+            if !is_autostart(&std::env::args().collect::<Vec<_>>()) {
                 show_dashboard(app.handle());
             }
             Ok(())
@@ -477,6 +500,13 @@ mod tests {
 
     fn set(names: &[&str]) -> BTreeSet<String> {
         names.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn a_second_autostart_launch_stays_quiet_and_a_manual_one_shows_the_dashboard() {
+        let args = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        assert!(super::is_autostart(&args(&["pocket-assistant.exe", "--autostart"])));
+        assert!(!super::is_autostart(&args(&["pocket-assistant.exe"])));
     }
 
     #[test]

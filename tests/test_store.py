@@ -522,3 +522,15 @@ def test_v13_adds_remote_mode_and_command_source(tmp_path):
     cid = store.add_command(device_id=None, text="x", tool=None, args={}, tier=None, status="none")
     assert store.conn.execute("SELECT source FROM commands WHERE id = ?", (cid,)).fetchone()[0] == "bar"
     store.close()
+
+
+
+def test_v14_adds_presence_and_reports_sent(tmp_path):
+    store = Store(tmp_path / "a.db")
+    assert store.conn.execute("SELECT active_at FROM devices").fetchall() == []
+    store.conn.execute("INSERT INTO reports_sent (kind, period, sent_at) VALUES ('morning', '2026-12-02', 'x')")
+    with pytest.raises(sqlite3.IntegrityError):
+        store.conn.execute("INSERT INTO reports_sent (kind, period, sent_at) VALUES ('morning', '2026-12-02', 'y')")
+    with pytest.raises(sqlite3.IntegrityError):
+        store.conn.execute("INSERT INTO reports_sent (kind, period, sent_at) VALUES ('daily', '2026-12-02', 'y')")
+    store.close()

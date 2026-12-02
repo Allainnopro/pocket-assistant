@@ -108,3 +108,54 @@ def test_not_paired_or_no_token_sends_nothing(api):
     job(api, sent, paired=False)(api.clock())
     job(api, sent, token=None)(api.clock())
     assert sent == []
+
+
+
+def at_laptop(api):
+    did, _ = api.pair("laptop")
+    api.store.conn.execute("UPDATE devices SET active_at = ? WHERE id = ?", (api.clock().isoformat(), did))
+    api.store.conn.commit()
+    return did
+
+
+def test_at_the_pc_a_deadline_pops_up_there_and_not_on_telegram(api):  # 2c Review Focus 1
+    laptop = at_laptop(api)
+    seed(api, "Due", deadline="2026-11-04", score=90)
+    sent, q = Sent(), api.bus.subscribe()
+    job(api, sent)(api.clock())
+    assert sent == []
+    event = q.get_nowait()
+    assert event["kind"] == "pc_alert" and event["device_id"] == laptop and "Due" in event["text"]
+    job(api, sent)(api.clock())
+    assert q.empty()  # recorded: not again
+
+
+def test_at_the_pc_an_urgent_email_goes_to_both(api):
+    at_laptop(api)
+    urgent(api, "m1")
+    sent, q = Sent(), api.bus.subscribe()
+    job(api, sent)(api.clock())
+    assert len(sent) == 1 and q.get_nowait()["text"].startswith("Urgent email")
+
+
+def test_at_the_pc_alerts_work_without_telegram(api):
+    at_laptop(api)
+    urgent(api, "m1")
+    q = api.bus.subscribe()
+    job(api, Sent(), paired=False)(api.clock())
+    assert q.get_nowait()["kind"] == "pc_alert"
+
+
+def test_many_deadlines_at_the_pc_make_one_line_and_are_all_recorded(api, monkeypatch):
+    import assistant.engine.telegram_alerts as alerts
+    monkeypatch.setattr(alerts, "LIMIT", 120)  # force several chunks
+    at_laptop(api)
+    for n in range(6):
+        seed(api, f"Due {n} " + "x" * 30, deadline="2026-11-04", score=90)
+    q = api.bus.subscribe()
+    job(api, Sent())(api.clock())
+    events = []
+    while not q.empty():
+        events.append(q.get_nowait())
+    assert len(events) == 1 and events[0]["text"] and "(+5 more)" in events[0]["text"]
+    assert api.store.conn.execute("SELECT COUNT(*) FROM telegram_alerts WHERE kind = 'deadline'").fetchone()[0] == 6

@@ -13,6 +13,9 @@
     "allow-machine-name",
     "allow-get-remote",
     "allow-set-remote",
-    "allow-reveal-bar"
+    "allow-reveal-bar",
+    "allow-idle-seconds",
+    "allow-show-bar-quietly",
+    "allow-open-dashboard"
   ]
 }

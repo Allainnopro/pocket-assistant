@@ -63,6 +63,34 @@ def _chunks(header: str, lines: list[str], refs: list[str]):
         yield text, held
 
 
+def telegram_sender(store: Store, bus: EventBus, token_loader=lambda: load("telegram"),
+                    sender=notify.send) -> Callable[[str], bool] | None:
+    """A sender for the paired chat, or None when Telegram isn't set up, paired, or the bot is blocked. It returns
+    whether a message got through (a bad request after the plain-text retry counts, so it can't loop)."""
+    chat = store.get_state(CHAT_KEY)
+    if chat is None or store.get_state(BLOCKED_KEY):
+        return None
+    try:
+        token = token_loader()
+    except SecretError:
+        return None
+    if not token:
+        return None
+
+    def send(text: str) -> bool:
+        try:
+            sender(token, int(chat), text)
+        except TelegramError as err:
+            if err.kind == "blocked":
+                store.set_state(BLOCKED_KEY, "1")
+                return False
+            if err.kind != "bad_request":
+                bus.report("telegram", "unreachable")
+                return False
+        return True
+    return send
+
+
 class AlertJob:
     def __init__(self, store: Store, cfg: Config, bus: EventBus, say: Callable[[str], None], *,
                  token_loader: Callable[[], str | None] = lambda: load("telegram"), sender=notify.send) -> None:
@@ -70,29 +98,7 @@ class AlertJob:
         self.token_loader, self.sender = token_loader, sender
 
     def _telegram(self) -> Callable[[str], bool] | None:
-        """A sender for the paired chat, or None when Telegram isn't set up, paired, or the bot is blocked."""
-        chat = self.store.get_state(CHAT_KEY)
-        if chat is None or self.store.get_state(BLOCKED_KEY):
-            return None
-        try:
-            token = self.token_loader()
-        except SecretError:
-            return None
-        if not token:
-            return None
-
-        def send(text: str) -> bool:
-            try:
-                self.sender(token, int(chat), text)
-            except TelegramError as err:
-                if err.kind == "blocked":
-                    self.store.set_state(BLOCKED_KEY, "1")
-                    return False
-                if err.kind != "bad_request":  # bad_request already fell back to plain text: don't loop
-                    self.bus.report("telegram", "unreachable")
-                    return False
-            return True
-        return send
+        return telegram_sender(self.store, self.bus, self.token_loader, self.sender)
 
     def __call__(self, now: datetime) -> None:
         telegram = self._telegram()

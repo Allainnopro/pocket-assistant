@@ -79,8 +79,9 @@ src/assistant/  models.py config.py gmail_imap.py gmail_message.py parser.py sto
                 engine/api_claude.py (Claude Code reports)
 app/            the dashboard (React + Vite); app/src-tauri/ the desktop app (Tauri 2: tray, connects to the engine)
                 app/src-tauri/src/tools.rs (the laptop tools and their confirms), settings.rs (per-machine hotkey)
-                claude.rs (Claude Code projects, start in a console, Stop-hook report), autostart.rs (startup task)
+                claude.rs (projects root and its folders, start in a console, Stop-hook report), autostart.rs (startup task)
 app/src/        views/Bar.tsx (the hotkey command bar), lib/patterns.ts (offline command patterns)
+                components/Shell.tsx (grouped sidebar: Inbox, Agent; Settings gear), views/Projects.tsx, views/Commands.tsx
 app/src/data/   bundled level, interest and place lists
 scripts/build_places.py   rebuilds places.json from GeoNames (raw downloads in git-ignored scripts/.geonames/)
 character/tsundere.md   character card (system prompt for chat + digest)

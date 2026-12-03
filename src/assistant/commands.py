@@ -23,7 +23,7 @@ MAX_TEXT_CHARS = 500
 SAY_CHARS = 160
 QUERY_CHARS = 200
 NAME_CHARS = 100  # Rust MAX_NAME
-COMMAND_MAX_TOKENS = 300
+COMMAND_MAX_TOKENS = 1200  # room for a rewritten Claude Code prompt
 COMMAND_TIMEOUT_S = 10.0
 
 
@@ -94,6 +94,23 @@ class UrlArgs(_Args):
         return value
 
 
+PROMPT_CHARS = 4000
+PROJECT_NAME = r"^[A-Za-z0-9._-]{1,40}$"
+
+
+class ClaudeArgs(_Args):
+    """A Claude Code session: one of the owner's project names (never a path) and the rewritten prompt."""
+    project: str = Field(pattern=PROJECT_NAME)
+    prompt: str = _text(PROMPT_CHARS)
+
+    @field_validator("prompt")
+    @classmethod
+    def _printable(cls, value: str) -> str:
+        if any(ord(c) < 32 and c not in "\n\t" for c in value):
+            raise ValueError("the prompt has control characters")
+        return value
+
+
 class NameArgs(_Args):
     name: str = _text(NAME_CHARS)
 
@@ -135,6 +152,7 @@ TOOLS: dict[str, Tool] = {
     "media": Tool("harmless", MediaArgs, "media key: play_pause, next, previous, volume_up, volume_down, mute"),
     "arrange_windows": Tool("change", ArrangeArgs, "put app left beside app right, or minimise_all true"),
     "close_app": Tool("change", NameArgs, "close the app called name"),
+    "claude_code": Tool("change", ClaudeArgs, "start Claude Code in one of the owner's projects with prompt"),
 }
 
 
@@ -153,6 +171,8 @@ class ReplyArgs(BaseModel):
     minimise_all: bool | None = Field(default=None, description="arrange_windows: true to minimise everything")
     platform: str | None = Field(default=None, description="play, search: a platform name from the list")
     to: str | None = Field(default=None, description="search on translate: target language code like en or vi")
+    project: str | None = Field(default=None, description="claude_code: one of the Claude Code project names")
+    prompt: str | None = Field(default=None, description="claude_code: the request rewritten as a clear instruction")
 
 
 class CommandReply(BaseModel):
@@ -190,6 +210,9 @@ SYSTEM_PROMPT = (
     "If the owner names a platform not in the list, answer tool null and say which platforms you know."
     "\nFor play, the query is the owner's own words for the song: write TITLE by ARTIST when they name an artist,"
     " and keep words like playlist, nightcore, sped up, slowed, remix, live or cover exactly as they said them."
+    + "\nFor claude_code, prompt is the owner's request rewritten as one clear, complete instruction for Claude Code:"
+    " the goal, what to change, and how to know it is done, in English, keeping every detail they gave. project must"
+    " be one of the Claude Code projects listed below; if none fits, answer tool null and name the projects."
     + "\nReply with one JSON object: {\"tool\": name, \"args\": {...}, \"say\": short line}.\n"
     "Use one tool only. If none fits, answer {\"tool\": null, \"args\": {}, \"say\": a short reason}.\n"
     "Never invent tools or arguments. Never put shell commands or file paths to run in any argument."
@@ -201,11 +224,12 @@ def _schema() -> dict:
     return output_schema(CommandReply)
 
 
-def command_request(text: str, model: str) -> LlmRequest:
+def command_request(text: str, model: str, projects: tuple[str, ...] | list[str] = ()) -> LlmRequest:
     if len(text) > MAX_TEXT_CHARS:
         raise ValueError(f"command is over {MAX_TEXT_CHARS} characters")
+    system = SYSTEM_PROMPT + (f"\nClaude Code projects: {', '.join(projects)}" if projects else "")
     return LlmRequest(
-        purpose="command", model=model, system=SYSTEM_PROMPT,
+        purpose="command", model=model, system=system,
         messages=[{"role": "user", "content": text}], max_tokens=COMMAND_MAX_TOKENS,
         output_schema=_schema(), effort="low", thinking_off=True, timeout_s=COMMAND_TIMEOUT_S,
     )

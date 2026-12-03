@@ -15,6 +15,7 @@ VALID = {
     "media": {"action": "mute"},
     "arrange_windows": {"left": "code", "right": "chrome"},
     "close_app": {"name": "notepad"},
+    "claude_code": {"project": "pocket-assistant", "prompt": "Add a dark mode toggle to Settings."},
 }
 
 
@@ -75,7 +76,7 @@ def test_say_is_shortened():
 
 def test_request_shape():
     r = command_request("open notepad", "claude-haiku-5-5")
-    assert (r.purpose, r.max_tokens, r.timeout_s) == ("command", 300, 10)
+    assert (r.purpose, r.max_tokens, r.timeout_s) == ("command", 1200, 10)  # room for a rewritten prompt
     assert r.system == SYSTEM_PROMPT == command_request("other", "claude-haiku-5-5").system
     assert r.messages == [{"role": "user", "content": "open notepad"}]
     assert r.output_schema
@@ -95,12 +96,13 @@ def test_schema_args_lists_every_field():
     schema = _schema()
     args = schema["properties"]["args"]
     props = (schema["$defs"][args["$ref"].split("/")[-1]] if "$ref" in args else args)["properties"]
-    assert set(props) == {"query", "url", "name", "folder", "action", "left", "right", "minimise_all", "platform", "to"}
+    assert set(props) == {"query", "url", "name", "folder", "action", "left", "right", "minimise_all", "platform", "to",
+                          "project", "prompt"}
 
 
 def test_nulls_for_unused_fields_parse():
     nulls = dict.fromkeys(["query", "url", "name", "folder", "action", "left", "right", "minimise_all",
-                           "platform", "to"])
+                           "platform", "to", "project", "prompt"])
     p = parse_command(reply("play", {**nulls, "query": "lofi"}))
     assert (p.tool, p.args, p.tier) == ("play", {"query": "lofi", "platform": "youtube"}, "harmless")
 
@@ -138,3 +140,19 @@ def test_prompt_lists_platforms_and_defaults():
 
 def test_prompt_keeps_title_by_artist_and_version_words():
     assert "TITLE by ARTIST" in SYSTEM_PROMPT and "nightcore" in SYSTEM_PROMPT and "playlist" in SYSTEM_PROMPT
+
+
+
+def test_claude_code_is_a_change_and_checks_its_prompt():
+    p = parse_command(reply("claude_code", {"project": "pocket-assistant", "prompt": "Line one.\nLine two.\tok"}))
+    assert p.tier == "change" and p.args["prompt"] == "Line one.\nLine two.\tok"
+    for bad in ({"project": "x", "prompt": "a" * 4001}, {"project": "x", "prompt": "bell\x07"},
+                {"project": r"C:\Users\x", "prompt": "do it"}, {"project": "x", "prompt": ""}):
+        with pytest.raises(ValueError):
+            parse_command(reply("claude_code", bad))
+
+
+def test_the_prompt_lists_the_projects_it_was_given():
+    r = command_request("claude: fix it", "claude-haiku-5-5", projects=["pocket-assistant", "thesis"])
+    assert "pocket-assistant" in r.system and "thesis" in r.system
+    assert "claude_code" in SYSTEM_PROMPT

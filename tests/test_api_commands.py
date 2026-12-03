@@ -250,3 +250,20 @@ def test_a_project_not_in_the_list_is_refused(api):  # Review Focus 2
     use_llm(api, CLAUDE)
     body = post(api, "claude: dark mode").json()
     assert body["tool"] is None and "Settings" in body["say"]
+
+
+
+def claude_folder(folder):
+    return message(tool="claude_code", args={"folder": folder, "prompt": "Fix the build."}, say="Starting.")
+
+
+def test_a_folder_the_owner_typed_is_proposed(api):  # sidebar Review Focus 2
+    use_llm(api, claude_folder(r"C:\Users\me\Tài liệu\old repo"))
+    body = post(api, r"claude: fix the build in c:\users\me\tài liệu\old repo").json()
+    assert body["tool"] == "claude_code" and body["args"]["folder"] == r"C:\Users\me\Tài liệu\old repo"
+
+
+def test_a_folder_the_owner_didnt_type_is_refused(api):  # sidebar Review Focus 3
+    use_llm(api, claude_folder(r"C:\Windows\System32"))
+    body = post(api, "claude: fix the build").json()
+    assert body["tool"] is None and "folder" in body["say"]

@@ -109,7 +109,10 @@ def ask(ctx, db, text: str, projects: list[str] = ()) -> Offline | tuple[str | N
         return Offline(offline="error", say="The AI gave an unusable answer.")
     proposal = result.value
     args, say = proposal.args, proposal.say
-    if proposal.tool == "claude_code":  # only a project the machine sent, never a guess or a path
+    if proposal.tool == "claude_code" and "folder" in args:  # a path only when the owner typed it
+        if args["folder"].casefold() not in text.casefold():
+            return None, {}, None, "Name the folder's full path in your command to use a folder outside your projects."
+    elif proposal.tool == "claude_code":  # only a project the machine sent, never a guess
         known = {p.casefold(): p for p in projects}
         if args["project"].casefold() not in known:
             return None, {}, None, (f"Claude Code can use {', '.join(projects)}." if projects else

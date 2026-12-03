@@ -95,13 +95,22 @@ class UrlArgs(_Args):
 
 
 PROMPT_CHARS = 4000
+FOLDER_CHARS = 260  # Windows' classic path limit
 PROJECT_NAME = r"^[A-Za-z0-9._-]{1,40}$"
 
 
 class ClaudeArgs(_Args):
-    """A Claude Code session: one of the owner's project names (never a path) and the rewritten prompt."""
-    project: str = Field(pattern=PROJECT_NAME)
+    """A Claude Code session: one of the owner's project names, or a folder the owner typed, and the rewritten
+    prompt. Exactly one of project and folder."""
+    project: str | None = Field(default=None, pattern=PROJECT_NAME)
+    folder: str | None = Field(default=None, min_length=3, max_length=FOLDER_CHARS)
     prompt: str = _text(PROMPT_CHARS)
+
+    @model_validator(mode="after")
+    def _one_place(self) -> "ClaudeArgs":
+        if (self.project is None) == (self.folder is None):
+            raise ValueError("give a project or a folder, not both and not neither")
+        return self
 
     @field_validator("prompt")
     @classmethod
@@ -164,7 +173,7 @@ class ReplyArgs(BaseModel):
     query: str | None = Field(default=None, description="play, search, find_file")
     url: str | None = Field(default=None, description="open_website")
     name: str | None = Field(default=None, description="open_app, close_app")
-    folder: str | None = Field(default=None, description="open_folder")
+    folder: str | None = Field(default=None, description="open_folder; claude_code: a full path the owner typed")
     action: str | None = Field(default=None, description="media: play_pause, next, previous, volume_up, volume_down, mute")
     left: str | None = Field(default=None, description="arrange_windows: app on the left")
     right: str | None = Field(default=None, description="arrange_windows: app on the right")
@@ -211,8 +220,9 @@ SYSTEM_PROMPT = (
     "\nFor play, the query is the owner's own words for the song: write TITLE by ARTIST when they name an artist,"
     " and keep words like playlist, nightcore, sped up, slowed, remix, live or cover exactly as they said them."
     + "\nFor claude_code, prompt is the owner's request rewritten as one clear, complete instruction for Claude Code:"
-    " the goal, what to change, and how to know it is done, in English, keeping every detail they gave. project must"
-    " be one of the Claude Code projects listed below; if none fits, answer tool null and name the projects."
+    " the goal, what to change, and how to know it is done, in English, keeping every detail they gave. Give project"
+    " (one of the Claude Code projects listed below) or, only when the owner typed a full folder path, folder (that"
+    " path, copied exactly); if neither fits, answer tool null and name the projects."
     + "\nReply with one JSON object: {\"tool\": name, \"args\": {...}, \"say\": short line}.\n"
     "Use one tool only. If none fits, answer {\"tool\": null, \"args\": {}, \"say\": a short reason}.\n"
     "Never invent tools or arguments. Never put shell commands or file paths to run in any argument."

@@ -250,24 +250,46 @@ fn claude_session_file() -> Result<PathBuf, String> {
     settings::app_data("claude-session.json").ok_or_else(|| "APPDATA is not set".to_string())
 }
 
-/// This machine's Claude Code projects (name and folder); the bar sends only the names to the engine.
+/// This machine's projects root and its folders; the bar sends only the names to the engine.
 #[tauri::command]
-fn get_projects() -> Vec<claude::Project> {
-    projects_file().map(|file| claude::load(&file)).unwrap_or_default()
+fn get_projects() -> claude::ProjectsView {
+    match projects_file() {
+        Ok(file) => claude::view(&file),
+        Err(problem) => claude::ProjectsView { root: None, suggestion: None, projects: Vec::new(), problem: Some(problem) },
+    }
+}
+
+fn project_list() -> Vec<claude::Project> {
+    get_projects().projects
+}
+
+fn projects_root() -> Result<PathBuf, String> {
+    claude::load_root(&projects_file()?).0.map(PathBuf::from).ok_or_else(|| "Set a projects folder first".to_string())
 }
 
 #[tauri::command]
-fn set_projects(projects: Vec<claude::Project>) -> Result<(), String> {
-    claude::save(&projects_file()?, projects)
+fn set_projects_root(root: String) -> Result<(), String> {
+    claude::save_root(&projects_file()?, &root)
+}
+
+#[tauri::command]
+fn create_project(name: String) -> Result<claude::Project, String> {
+    claude::create(&projects_root()?, name.trim())
+}
+
+/// Destructive: the page asks for the project's name typed out first; the folder goes to the Recycle Bin.
+#[tauri::command]
+fn delete_project(name: String) -> Result<(), String> {
+    claude::recycle(&claude::delete_target(&projects_root()?, &name)?)
 }
 
 /// Starts the confirmed Claude Code session; the laptop stays awake until it ends.
 pub(crate) fn start_claude(args: &serde_json::Value) -> Result<String, String> {
-    claude::start(args, &get_projects(), &claude_session_file()?, refresh_awake)
+    claude::start(args, &project_list(), &claude_session_file()?, refresh_awake)
 }
 
 pub(crate) fn describe_claude(args: &serde_json::Value) -> Result<String, String> {
-    claude::describe(args, &get_projects())
+    claude::describe(args, &project_list())
 }
 
 /// Awake while remote mode is on or any Claude Code session runs.
@@ -281,7 +303,7 @@ fn run_hook(kind: &str) -> ! {
     if kind == "stop" {
         let mut input = String::new();
         let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input);
-        if let (Some((project, message)), Some(conn)) = (claude::hook_report(&input, &get_projects()), load_connection()) {
+        if let (Some((project, message)), Some(conn)) = (claude::hook_report(&input, &project_list()), load_connection()) {
             let _ = claude::post_report(&conn.base_url, &conn.key, &project, &message);
         }
     }
@@ -497,7 +519,9 @@ pub fn run() {
             show_bar_quietly,
             open_dashboard,
             get_projects,
-            set_projects,
+            set_projects_root,
+            create_project,
+            delete_project,
             tools::run_tool,
             tools::refresh_apps,
             tools::open_found,
@@ -585,6 +609,7 @@ mod tests {
         assert_eq!(granted(include_str!("../capabilities/default.json")),
             set(&["load_connection", "check_address", "legacy_key", "save_connection", "forget_connection",
                   "report_connection", "latest_backup_date", "save_backup", "get_hotkey", "set_hotkey",
-                  "hotkey_error", "refresh_apps", "get_remote", "set_remote", "get_projects", "set_projects"]));
+                  "hotkey_error", "refresh_apps", "get_remote", "set_remote", "get_projects", "set_projects_root",
+                  "create_project", "delete_project"]));
     }
 }

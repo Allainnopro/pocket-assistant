@@ -22,6 +22,8 @@
     "allow-get-remote",
     "allow-set-remote",
     "allow-get-projects",
-    "allow-set-projects"
+    "allow-set-projects-root",
+    "allow-create-project",
+    "allow-delete-project"
   ]
 }

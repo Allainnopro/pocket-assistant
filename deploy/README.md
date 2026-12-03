@@ -310,6 +310,24 @@ Needs Spotify Premium on the account that owns the developer app.
    time). Each goes once; if the engine was down at that time it goes later the same day (week), never the next.
    Nothing between 23:00 and 07:00.
 
+### Claude Code from the bar (M7 part a)
+
+1. Update the engine (no migration), then rebuild the laptop app.
+2. Install the Claude Code program on the laptop with the official installer, in PowerShell:
+   `irm https://claude.ai/install.ps1 | iex`
+   Open a new terminal and check `claude --version`. If `claude` isn't found, its folder isn't on PATH yet: see
+   "Fix your PATH" on https://code.claude.com/docs/en/setup.
+3. Sign in once with your Pro/Max subscription: run `claude` in any folder and follow the browser sign-in, choosing
+   your subscription account. Don't set `ANTHROPIC_API_KEY`; the app removes it from sessions anyway, so they always
+   use the subscription.
+4. Quit the tray app and start it again, so it sees the new PATH.
+5. Settings → Desktop agent → Claude Code projects: type a project's folder (for example
+   `C:\Users\you\Pocket-Assistant`) and press Add. The name is the folder's name.
+6. Press the hotkey and type, for example, `claude: add a dark mode toggle in Pocket-Assistant`. The bar shows the
+   folder and the rewritten prompt; Enter opens Claude Code in a new terminal window there. The laptop stays awake
+   until that window closes. Each time Claude finishes a reply, a report comes to the bar if you're at the laptop,
+   otherwise to Telegram.
+
 ## Backups and restoring one
 
 The engine saves a copy every night at 03:00 (Ho Chi Minh City time) to

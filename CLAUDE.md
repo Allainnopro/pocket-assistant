@@ -49,7 +49,8 @@ Budget: LLM soft cap $5/month and $1/day in config.toml (the $10 soft cap arrive
 - **Done 2026-12-01:** app commands limited to their windows (AppManifest) and a CSP (PR #16); command-bar platforms (PR #15).
 - **Done 2026-12-01:** M6 part 2a Telegram chat and alerts (PR #17), Spotify autoplay (PRs #18–#20).
 - **Done 2026-12-02:** M6 part 2b remote mode (PR #22, spec `docs/superpowers/specs/2026-12-01-m6c-remote-mode-design.md`); 2c presence routing and template reports (spec `docs/superpowers/specs/2026-12-02-m6d-presence-reports-design.md`).
-- **Next up:** M7 (Claude Code). The M5 live checks are skipped for now by the owner's choice.
+- **M7 split (owner, 2026-12-03):** 7a start Claude Code from the bar (spec `docs/superpowers/specs/2026-12-03-m7a-claude-code-design.md`), 7b from Telegram (permission relay, folder restriction, deny rules).
+- **Next up:** M7 part b, after 7a is live. The M5 live checks are skipped for now by the owner's choice.
 
 ## How to work with the owner
 - Explain every non-trivial change like a senior engineer teaching a student: what it does, why this design, what the tradeoff is. Keep it simple.
@@ -75,8 +76,10 @@ src/assistant/  models.py config.py gmail_imap.py gmail_message.py parser.py sto
                 spotify.py (Spotify sign-in, find, play) engine/api_spotify.py (play endpoint, sign-in state)
                 engine/remote.py (remote mode: target, queue, expiry) engine/api_remote.py (a device's remote flag)
                 engine/presence.py (where the owner is; deliver by presence) engine/reports.py (template reports)
+                engine/api_claude.py (Claude Code reports)
 app/            the dashboard (React + Vite); app/src-tauri/ the desktop app (Tauri 2: tray, connects to the engine)
                 app/src-tauri/src/tools.rs (the laptop tools and their confirms), settings.rs (per-machine hotkey)
+                claude.rs (Claude Code projects, start in a console, Stop-hook report), autostart.rs (startup task)
 app/src/        views/Bar.tsx (the hotkey command bar), lib/patterns.ts (offline command patterns)
 app/src/data/   bundled level, interest and place lists
 scripts/build_places.py   rebuilds places.json from GeoNames (raw downloads in git-ignored scripts/.geonames/)

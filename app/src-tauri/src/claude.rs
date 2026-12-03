@@ -96,7 +96,13 @@ fn args_of(args: &Value) -> Result<(String, String), String> {
     if prompt.chars().any(|c| c.is_control() && c != '\n' && c != '\t' && c != '\r') {
         return Err("The prompt has control characters".to_string());
     }
-    Ok((project.to_string(), prompt.to_string()))
+    Ok((project.to_string(), prompt_for_claude(prompt)))
+}
+
+/// claude reads an argument starting with "-" as an option ("--help", "- Goal: …"); a leading space keeps it the
+/// prompt. The preview shows this same text, so what was confirmed is what is sent.
+fn prompt_for_claude(prompt: &str) -> String {
+    if prompt.starts_with('-') { format!(" {prompt}") } else { prompt.to_string() }
 }
 
 fn find<'a>(name: &str, projects: &'a [Project]) -> Result<&'a Project, String> {
@@ -131,6 +137,9 @@ pub fn start(args: &Value, projects: &[Project], settings_file: &Path, on_change
     std::fs::write(settings_file, session_settings(&exe.to_string_lossy()))
         .map_err(|e| format!("Can't write {}: {e}", settings_file.display()))?;
     let plan = command_for(&prompt, settings_file, Path::new(&project.path));
+    // shortcut: std inherits the parent's std handles; from the tray (no handles) claude gets the new console, but a
+    // dev build started from a terminal hands it that terminal (checked live 2026-12-03). CreateProcessW without
+    // STARTF_USESTDHANDLES if that ever matters outside development.
     let mut command = std::process::Command::new(plan.program);
     command.args(&plan.args).current_dir(&plan.cwd).creation_flags(CREATE_NEW_CONSOLE);
     for var in plan.removed_env {
@@ -231,6 +240,16 @@ mod tests {
         for var in ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"] {
             assert!(plan.removed_env.contains(&var), "{var}");
         }
+    }
+
+    #[test]
+    fn a_prompt_starting_with_a_dash_is_never_read_as_an_option() {  // final review 2
+        let dir = temp_dir("d");
+        let projects = vec![Project { name: "p".into(), path: dir.to_string_lossy().into() }];
+        let (_, prompt) = args_of(&json!({"project": "p", "prompt": "--help me fix it"})).unwrap();
+        assert!(!prompt.starts_with('-') && prompt.trim_start() == "--help me fix it");
+        let shown = describe(&json!({"project": "p", "prompt": "- Goal: x"}), &projects).unwrap();
+        assert!(shown.ends_with(&prompt_for_claude("- Goal: x")));
     }
 
     #[test]

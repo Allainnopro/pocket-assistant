@@ -67,7 +67,6 @@ pub fn session_settings(exe: &str) -> String {
 }
 
 pub struct CommandPlan {
-    pub program: &'static str,
     pub args: Vec<String>,
     pub cwd: PathBuf,
     pub removed_env: [&'static str; 3],
@@ -76,7 +75,6 @@ pub struct CommandPlan {
 /// What gets started: arguments as a list (never one shell string), the folder, and the variables removed.
 pub fn command_for(prompt: &str, settings_file: &Path, cwd: &Path) -> CommandPlan {
     CommandPlan {
-        program: "claude",
         args: vec![prompt.to_string(), "--settings".into(), settings_file.to_string_lossy().into()],
         cwd: cwd.to_path_buf(),
         removed_env: AUTH_VARS,
@@ -140,18 +138,23 @@ pub fn start(args: &Value, projects: &[Project], settings_file: &Path, on_change
     // shortcut: std inherits the parent's std handles; from the tray (no handles) claude gets the new console, but a
     // dev build started from a terminal hands it that terminal (checked live 2026-12-03). CreateProcessW without
     // STARTF_USESTDHANDLES if that ever matters outside development.
-    let mut command = std::process::Command::new(plan.program);
-    command.args(&plan.args).current_dir(&plan.cwd).creation_flags(CREATE_NEW_CONSOLE);
-    for var in plan.removed_env {
-        command.env_remove(var);
-    }
-    let mut child = command.spawn().map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound {
-            "Claude Code isn't installed: see deploy/README.md".to_string()
-        } else {
-            format!("Couldn't start Claude Code: {e}")
+    let mut spawned = None;
+    for program in claude_programs(std::env::var("USERPROFILE").ok().as_deref()) {
+        let mut command = std::process::Command::new(&program);
+        command.args(&plan.args).current_dir(&plan.cwd).creation_flags(CREATE_NEW_CONSOLE);
+        for var in plan.removed_env {
+            command.env_remove(var);
         }
-    })?;
+        match command.spawn() {
+            Ok(child) => {
+                spawned = Some(child);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("Couldn't start Claude Code: {e}")),
+        }
+    }
+    let mut child = spawned.ok_or("Claude Code isn't installed: see deploy/README.md")?;
     RUNNING.fetch_add(1, Ordering::SeqCst);
     on_change();
     std::thread::spawn(move || {
@@ -160,6 +163,16 @@ pub fn start(args: &Value, projects: &[Project], settings_file: &Path, on_change
         on_change();
     });
     Ok(format!("Started Claude Code in {}", project.name))
+}
+
+/// Where to look for claude: PATH first, then the native installer's folder. The app keeps the PATH it started
+/// with, so a Claude Code installed (or a PATH changed) after the app started is still found.
+fn claude_programs(user_profile: Option<&str>) -> Vec<PathBuf> {
+    let mut programs = vec![PathBuf::from("claude")];
+    if let Some(home) = user_profile {
+        programs.push(Path::new(home).join(".local").join("bin").join("claude.exe"));
+    }
+    programs
 }
 
 /// A folder name as a project name the engine accepts.
@@ -234,12 +247,18 @@ mod tests {
     fn the_prompt_is_one_argument_and_the_api_key_never_reaches_the_session() {  // Review Focus 1 and 3
         let prompt = "Fix \"quotes\" & pipes | %PATH% ^ < >\nline two";
         let plan = command_for(prompt, Path::new(r"C:\s\session.json"), Path::new(r"C:\code\p"));
-        assert_eq!(plan.program, "claude");
         assert_eq!(plan.args, vec![prompt.to_string(), "--settings".into(), r"C:\s\session.json".into()]);
         assert_eq!(plan.cwd, PathBuf::from(r"C:\code\p"));
         for var in ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"] {
             assert!(plan.removed_env.contains(&var), "{var}");
         }
+    }
+
+    #[test]
+    fn claude_is_looked_up_on_path_then_in_its_standard_install_folder() {
+        assert_eq!(claude_programs(Some(r"C:\Users\me")),
+                   vec![PathBuf::from("claude"), PathBuf::from(r"C:\Users\me\.local\bin\claude.exe")]);
+        assert_eq!(claude_programs(None), vec![PathBuf::from("claude")]);
     }
 
     #[test]

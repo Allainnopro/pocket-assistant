@@ -180,7 +180,7 @@ fn label(name: &str) -> &'static str {
 
 /// Only `C:\...` style paths: UNC (`\\server`, `//server`), device (`//./`) and verbatim (`//?/`) forms would
 /// reach the network or devices at the first filesystem call, so they are refused before any such call.
-fn is_disk_path(path: &Path) -> bool {
+pub(crate) fn is_disk_path(path: &Path) -> bool {
     use std::path::{Component, Prefix};
     let mut parts = path.components();
     matches!(parts.next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
@@ -441,6 +441,10 @@ pub fn run_tool(tool: String, args: Value) -> Result<String, String> {
         "find_file" => find_file(&one_string(&args, "query", MAX_QUERY)?),
         "arrange_windows" => arrange_windows(&args),
         "close_app" => close_app(&args),
+        "claude_code" => {
+            confirmed_targets("claude_code", &args)?; // only the session the confirm row showed, once
+            crate::start_claude(&args)
+        }
         _ => Err(format!("Unknown tool `{tool}`")),
     }
 }
@@ -828,6 +832,7 @@ fn resolve_targets(tool: &str, args: &Value, wins: &[Win]) -> Result<Vec<Win>, S
                 Ok(vec![wins[l].clone(), wins[r].clone()])
             }
         },
+        "claude_code" => crate::describe_claude(args).map(|_| Vec::new()), // no windows: folder and prompt
         _ => Err("Nothing to preview".to_string()),
     }
 }
@@ -863,7 +868,7 @@ fn take_preview(store: &Preview, key: &str, fresh: &[Win], now: std::time::Insta
 fn preview_into(store: &Preview, tool: &str, args: &Value, wins: &[Win], now: std::time::Instant) -> Result<String, String> {
     *store.lock().expect("preview lock") = None;
     let set = resolve_targets(tool, args, wins)?;
-    let shown = titles(set.iter());
+    let shown = if tool == "claude_code" { crate::describe_claude(args)? } else { titles(set.iter()) };
     *store.lock().expect("preview lock") = Some((preview_key(tool, args), now, set));
     Ok(shown)
 }

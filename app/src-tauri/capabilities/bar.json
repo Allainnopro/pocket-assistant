@@ -16,6 +16,7 @@
     "allow-reveal-bar",
     "allow-idle-seconds",
     "allow-show-bar-quietly",
-    "allow-open-dashboard"
+    "allow-open-dashboard",
+    "allow-get-projects"
   ]
 }

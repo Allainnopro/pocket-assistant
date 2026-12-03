@@ -15,6 +15,7 @@ export const keys = {
   commands: ["commands"] as const,
   hotkey: ["hotkey"] as const,
   remote: ["remote"] as const,
+  projects: ["projects"] as const,
   hotkeyError: ["hotkeyError"] as const,
   profileText: ["profileText"] as const,
   profile: ["profile"] as const,

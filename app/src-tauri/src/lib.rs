@@ -1,6 +1,7 @@
 //! Pocket Assistant's desktop app: a tray icon and the dashboard window, a viewer of the engine on the cloud VM.
 
 mod autostart;
+mod claude;
 pub mod settings;
 pub mod tools;
 
@@ -240,16 +241,74 @@ fn set_hotkey(app: AppHandle, combo: String) -> Result<(), String> {
     settings::save_hotkey(&file, &combo)
 }
 
+fn projects_file() -> Result<PathBuf, String> {
+    let name = if cfg!(debug_assertions) { "projects-dev.json" } else { "projects.json" };
+    settings::app_data(name).ok_or_else(|| "APPDATA is not set".to_string())
+}
+
+fn claude_session_file() -> Result<PathBuf, String> {
+    settings::app_data("claude-session.json").ok_or_else(|| "APPDATA is not set".to_string())
+}
+
+/// This machine's Claude Code projects (name and folder); the bar sends only the names to the engine.
+#[tauri::command]
+fn get_projects() -> Vec<claude::Project> {
+    projects_file().map(|file| claude::load(&file)).unwrap_or_default()
+}
+
+#[tauri::command]
+fn set_projects(projects: Vec<claude::Project>) -> Result<(), String> {
+    claude::save(&projects_file()?, projects)
+}
+
+/// Starts the confirmed Claude Code session; the laptop stays awake until it ends.
+pub(crate) fn start_claude(args: &serde_json::Value) -> Result<String, String> {
+    claude::start(args, &get_projects(), &claude_session_file()?, refresh_awake)
+}
+
+pub(crate) fn describe_claude(args: &serde_json::Value) -> Result<String, String> {
+    claude::describe(args, &get_projects())
+}
+
+/// Awake while remote mode is on or any Claude Code session runs.
+fn refresh_awake() {
+    keep_awake(get_remote() || claude::RUNNING.load(std::sync::atomic::Ordering::SeqCst) > 0);
+}
+
+/// `--hook stop`: Claude Code's Stop hook runs this app briefly to report the reply. Always exits 0 and never
+/// waits long, so a report can never hold Claude Code up.
+fn run_hook(kind: &str) -> ! {
+    if kind == "stop" {
+        let mut input = String::new();
+        let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input);
+        if let (Some((project, message)), Some(conn)) = (claude::hook_report(&input, &get_projects()), load_connection()) {
+            let _ = claude::post_report(&conn.base_url, &conn.key, &project, &message);
+        }
+    }
+    std::process::exit(0)
+}
+
 fn remote_file() -> Result<PathBuf, String> {
     settings::app_data(settings::remote_file_name(cfg!(debug_assertions))).ok_or_else(|| "APPDATA is not set".to_string())
 }
 
-/// Keeps Windows from sleeping while remote mode is on (the screen may still turn off). The state belongs to the
-/// calling thread, so this only runs on the main thread: sync commands, tray events and setup all run there.
+/// Keeps Windows from sleeping while remote mode is on or a Claude Code session runs (the screen may still turn
+/// off). The flag belongs to the thread that sets it, so one long-lived thread owns it and every caller, on any
+/// thread, just sends it on or off.
 fn keep_awake(on: bool) {
-    use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
-    // SAFETY: a plain flags call with no pointers.
-    unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
+    static KEEPER: std::sync::OnceLock<std::sync::Mutex<std::sync::mpsc::Sender<bool>>> = std::sync::OnceLock::new();
+    let sender = KEEPER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<bool>();
+        std::thread::spawn(move || {
+            use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
+            for on in rx {
+                // SAFETY: a plain flags call with no pointers.
+                unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
+            }
+        });
+        std::sync::Mutex::new(tx)
+    });
+    let _ = sender.lock().expect("keep-awake lock").send(on);
 }
 
 /// The tray's "Remote mode" tick, kept so a change from Settings shows there too.
@@ -265,7 +324,7 @@ fn get_remote() -> bool {
 #[tauri::command]
 fn set_remote(app: AppHandle, on: bool) -> Result<(), String> {
     settings::save_remote(&remote_file()?, on)?;
-    keep_awake(on);
+    refresh_awake();
     if let Some(item) = app.try_state::<RemoteItem>() {
         let _ = item.0.set_checked(on);
     }
@@ -399,6 +458,10 @@ fn build_tray(app: &AppHandle, starts_with_windows: bool) -> tauri::Result<()> {
 }
 
 pub fn run() {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(at) = args.iter().position(|a| a == "--hook") {
+        run_hook(args.get(at + 1).map(String::as_str).unwrap_or(""));
+    }
     tauri::Builder::default()
         // first: a second launch only shows this one's dashboard
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -433,6 +496,8 @@ pub fn run() {
             idle_seconds,
             show_bar_quietly,
             open_dashboard,
+            get_projects,
+            set_projects,
             tools::run_tool,
             tools::refresh_apps,
             tools::open_found,
@@ -474,7 +539,7 @@ pub fn run() {
             let starts_with_windows = autostart_at_launch(app.handle(), first_run);
             restart_after_updates();
             build_tray(app.handle(), starts_with_windows)?;
-            keep_awake(get_remote()); // remote mode left on before a restart stays on, awake included
+            refresh_awake(); // remote mode left on before a restart stays on, awake included
             let registered = register_hotkey(app.handle(), &get_hotkey());
             note_hotkey(app.handle(), &registered);
             if !is_autostart(&std::env::args().collect::<Vec<_>>()) {
@@ -514,11 +579,12 @@ mod tests {
         // the bar runs laptop tools and reads the connection; it can't change settings or keys
         assert_eq!(granted(include_str!("../capabilities/bar.json")),
             set(&["load_connection", "hide_bar", "run_tool", "preview_tool", "open_found", "machine_name",
-                  "get_remote", "set_remote", "reveal_bar", "idle_seconds", "show_bar_quietly", "open_dashboard"]));
+                  "get_remote", "set_remote", "reveal_bar", "idle_seconds", "show_bar_quietly", "open_dashboard",
+                  "get_projects"]));
         // the dashboard manages the connection, backups and the hotkey; it can't run laptop tools
         assert_eq!(granted(include_str!("../capabilities/default.json")),
             set(&["load_connection", "check_address", "legacy_key", "save_connection", "forget_connection",
                   "report_connection", "latest_backup_date", "save_backup", "get_hotkey", "set_hotkey",
-                  "hotkey_error", "refresh_apps", "get_remote", "set_remote"]));
+                  "hotkey_error", "refresh_apps", "get_remote", "set_remote", "get_projects", "set_projects"]));
     }
 }

@@ -226,3 +226,27 @@ def test_history_is_newest_first(api):
         post(api, text)
     assert [c["text"] for c in api.get("/api/commands")] == ["three", "two", "one"]
     assert [c["text"] for c in api.get("/api/commands", limit=2)] == ["three", "two"]
+
+
+
+CLAUDE = message(tool="claude_code", args={"project": "Pocket-Assistant", "prompt": "Add a dark mode toggle."},
+                 say="Starting Claude Code.")
+
+
+def test_projects_reach_the_ai_and_a_known_one_is_proposed(api):
+    fake = use_llm(api, CLAUDE)
+    r = api.client.post("/api/commands", json={"text": "claude: dark mode", "projects": ["pocket-assistant"]},
+                        headers=bearer(PASSWORD))
+    body = r.json()
+    assert "pocket-assistant" in fake.requests[0].system
+    assert (body["tool"], body["tier"], body["args"]["project"]) == ("claude_code", "change", "pocket-assistant")
+
+
+def test_a_project_not_in_the_list_is_refused(api):  # Review Focus 2
+    use_llm(api, CLAUDE)
+    body = api.client.post("/api/commands", json={"text": "claude: dark mode", "projects": ["thesis"]},
+                           headers=bearer(PASSWORD)).json()
+    assert body["tool"] is None and "thesis" in body["say"]
+    use_llm(api, CLAUDE)
+    body = post(api, "claude: dark mode").json()
+    assert body["tool"] is None and "Settings" in body["say"]

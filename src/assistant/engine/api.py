@@ -25,7 +25,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .. import __version__
 from ..errors import PairingError
-from . import (api_admin, api_commands, api_emails, api_events, api_opportunities, api_overview, api_remote,
+from . import (api_admin, api_claude, api_commands, api_emails, api_events, api_opportunities, api_overview, api_remote,
                api_spotify, api_telegram)
 from .api_deps import ApiContext, Ctx, Db, LocalOnly, OwnerLogin, local_host
 from .devices import list_devices, redeem_code, revoke
@@ -72,7 +72,8 @@ class BodyLimit:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        limit = MAX_PROFILE_BODY if scope["path"] in PROFILE_PATHS else MAX_BODY
+        # a Claude Code report carries up to 8,000 characters of the reply (Vietnamese is 3 bytes each)
+        limit = MAX_PROFILE_BODY if scope["path"] in PROFILE_PATHS or scope["path"] == "/api/claude/report"             else MAX_BODY
         declared = [value for name, value in scope["headers"] if name == b"content-length"]
         if any(not v.isdigit() or len(v) > 9 or int(v) > limit for v in declared):
             await _too_large(scope, receive, send)
@@ -173,6 +174,7 @@ def create_app(ctx: ApiContext) -> FastAPI:
     app.include_router(api_telegram.router)
     app.include_router(api_spotify.router)
     app.include_router(api_remote.router)
+    app.include_router(api_claude.router)
     return app
 
 

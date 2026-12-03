@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from ..commands import MAX_TEXT_CHARS, command_request, parse_command
+from ..commands import MAX_TEXT_CHARS, PROJECT_NAME, command_request, parse_command
 from ..errors import CapReached, SecretError
 from ..llm import LlmError, call_logged
 from ..vault import load
@@ -28,6 +28,8 @@ router = APIRouter()
 
 class CommandIn(BaseModel):
     text: Annotated[str, Field(min_length=1, max_length=MAX_TEXT_CHARS)]
+    # this machine's Claude Code project names (the folders stay on the machine)
+    projects: Annotated[list[Annotated[str, Field(pattern=PROJECT_NAME)]], Field(max_length=30)] = []
 
 
 class Proposed(BaseModel):
@@ -91,12 +93,12 @@ def _with_spotify_uri(args: dict, say: str, ctx, db) -> tuple[dict, str]:
     return {**args, "uri": found[0], "name": found[1]}, say
 
 
-def ask(ctx, db, text: str) -> Offline | tuple[str | None, dict, str | None, str]:
+def ask(ctx, db, text: str, projects: list[str] = ()) -> Offline | tuple[str | None, dict, str | None, str]:
     """The AI step shared by the bar and Telegram: (tool, args, tier, say), with the YouTube or Spotify
     lookup already done, or Offline."""
     if ctx.llm is None:
         return Offline(offline="error", say="AI is not available.")
-    request = command_request(text, ctx.cfg.llm.extract_model)
+    request = command_request(text, ctx.cfg.llm.extract_model, projects)
     try:
         result = call_logged(db, ctx.llm, request, parse_command, caps=ctx.cfg.llm.caps, now_utc=ctx.clock())
     except CapReached:
@@ -107,6 +109,12 @@ def ask(ctx, db, text: str) -> Offline | tuple[str | None, dict, str | None, str
         return Offline(offline="error", say="The AI gave an unusable answer.")
     proposal = result.value
     args, say = proposal.args, proposal.say
+    if proposal.tool == "claude_code":  # only a project the machine sent, never a guess or a path
+        known = {p.casefold(): p for p in projects}
+        if args["project"].casefold() not in known:
+            return None, {}, None, (f"Claude Code can use {', '.join(projects)}." if projects else
+                                    "No Claude Code projects yet: add one in Settings → Desktop agent.")
+        args = {**args, "project": known[args["project"].casefold()]}
     if proposal.tool == "play" and args["platform"] == "youtube":
         args, say = _with_video_url(args, say)
     elif proposal.tool == "play" and args["platform"] == "spotify":
@@ -116,7 +124,7 @@ def ask(ctx, db, text: str) -> Offline | tuple[str | None, dict, str | None, str
 
 @router.post("/api/commands")
 def propose(body: CommandIn, who: Authorized, ctx: Ctx, db: Db) -> Proposed | Offline:
-    answer = ask(ctx, db, body.text)
+    answer = ask(ctx, db, body.text, body.projects)
     if isinstance(answer, Offline):
         return answer
     tool, args, tier, say = answer

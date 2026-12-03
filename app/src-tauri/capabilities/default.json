@@ -20,6 +20,8 @@
     "allow-hotkey-error",
     "allow-refresh-apps",
     "allow-get-remote",
-    "allow-set-remote"
+    "allow-set-remote",
+    "allow-get-projects",
+    "allow-set-projects"
   ]
 }

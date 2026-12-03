@@ -1146,6 +1146,48 @@
           }
         }
       }
+    },
+    "/api/claude/report": {
+      "post": {
+        "summary": "Report",
+        "operationId": "report_api_claude_report_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaudeReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "type": "object",
+                  "title": "Response Report Api Claude Report Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1181,6 +1223,26 @@
         ],
         "title": "Caps"
       },
+      "ClaudeReport": {
+        "properties": {
+          "project": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,40}$",
+            "title": "Project"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 8000,
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project",
+          "message"
+        ],
+        "title": "ClaudeReport"
+      },
       "CommandIn": {
         "properties": {
           "text": {
@@ -1188,6 +1250,16 @@
             "maxLength": 500,
             "minLength": 1,
             "title": "Text"
+          },
+          "projects": {
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,40}$"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Projects",
+            "default": []
           }
         },
         "type": "object",

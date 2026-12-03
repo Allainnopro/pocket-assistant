@@ -408,8 +408,12 @@ let startupError: string | null
 let setResult: string | null // an error text, or null for success
 
 let remote = false
+let projects: Array<{ name: string; path: string }> = []
+let projectsError: string | null = null
 function inApp() {
   remote = false
+  projects = [{ name: "pocket-assistant", path: "C:\\Code\\Pocket-Assistant" }]
+  projectsError = null
   hotkey = "Ctrl+Alt+Space"
   startupError = null
   setResult = null
@@ -423,6 +427,12 @@ function inApp() {
     }
     if (cmd === "refresh_apps") return 42
     if (cmd === "get_remote") return remote
+    if (cmd === "get_projects") return projects
+    if (cmd === "set_projects") {
+      if (projectsError) throw projectsError
+      projects = args?.projects as typeof projects
+      return undefined
+    }
     if (cmd === "set_remote") {
       remote = args?.on as boolean
       return undefined
@@ -433,6 +443,34 @@ function inApp() {
 }
 const desktop = async () => (await screen.findByText("Hotkey")).closest("[data-desktop-row]") as HTMLElement
 const recorderName = /Press the new combo/
+
+const projectsRow = async () => (await screen.findByText("Claude Code projects")).closest("[data-desktop-row]") as HTMLElement
+
+test("Claude Code projects are listed, added by folder and removed", async () => {
+  inApp()
+  const user = userEvent.setup()
+  render(settings())
+  const row = await projectsRow()
+  expect(await within(row).findByText("pocket-assistant")).toBeInTheDocument()
+  await user.type(within(row).getByRole("textbox", { name: "Project folder" }), "C:\\Code\\thesis")
+  await user.click(within(row).getByRole("button", { name: "Add" }))
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_projects", { projects: [
+    { name: "pocket-assistant", path: "C:\\Code\\Pocket-Assistant" }, { name: "thesis", path: "C:\\Code\\thesis" }] }))
+  expect(await within(row).findByText("thesis")).toBeInTheDocument()
+  await user.click(within(row).getByRole("button", { name: "Remove pocket-assistant" }))
+  await waitFor(() => expect(projects).toEqual([{ name: "thesis", path: "C:\\Code\\thesis" }]))
+})
+
+test("a refused project shows why", async () => {
+  inApp()
+  projectsError = "`C:\\nope` is not a folder on this computer"
+  const user = userEvent.setup()
+  render(settings())
+  const row = await projectsRow()
+  await user.type(within(row).getByRole("textbox", { name: "Project folder" }), "C:\\nope")
+  await user.click(within(row).getByRole("button", { name: "Add" }))
+  expect(await screen.findByText("`C:\\nope` is not a folder on this computer")).toBeInTheDocument()
+})
 
 test("the remote mode switch shows its state and turns it on", async () => {
   inApp()

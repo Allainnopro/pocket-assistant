@@ -51,6 +51,7 @@ async function setup(override?: (cmd: string) => Promise<unknown>) {
     if (cmd === "get_remote") return remoteOn
     if (cmd === "reveal_bar" || cmd === "show_bar_quietly" || cmd === "open_dashboard") return undefined
     if (cmd === "idle_seconds") return idle
+    if (cmd === "get_projects") return [{ name: "pocket-assistant", path: "C:\\Code\\Pocket-Assistant" }]
     const tool = tools[`${cmd}:${args?.tool}`]
     if (!tool) throw new Error(`unexpected ${cmd}`)
     return tool(args?.args as Record<string, unknown>)
@@ -79,6 +80,28 @@ const alertEvent = (deviceId: number, open: string | null = "today") =>
 data: ${JSON.stringify({ device_id: deviceId, text: "Morning briefing: 2 deadlines soon", open })}
 
 `
+
+test("each command carries this machine's Claude Code project names, never the folders", async () => {
+  proposal = { id: 1, tool: null, say: "ok" }
+  const { calls, user } = await setup()
+  await user.type(screen.getByRole("textbox"), "claude: dark mode{Enter}")
+  await waitFor(() => expect(posts(calls, "/api/commands")).toHaveLength(1))
+  expect(await posts(calls, "/api/commands")[0].clone().json()).toEqual({ text: "claude: dark mode", projects: ["pocket-assistant"] })
+})
+
+test("a Claude Code proposal shows the folder and the whole prompt, and starts on Enter", async () => {
+  proposal = { id: 41, tool: "claude_code", args: { project: "pocket-assistant", prompt: "Add a dark mode toggle." }, tier: "change", say: "Starting." }
+  tools["preview_tool:claude_code"] = () => "Folder: C:\\Code\\Pocket-Assistant\nPrompt:\nAdd a dark mode toggle.\nKeep the tests green."
+  const run = vi.fn(() => "Started Claude Code in pocket-assistant")
+  tools["run_tool:claude_code"] = run
+  const { user } = await setup()
+  await user.type(screen.getByRole("textbox"), "claude: dark mode{Enter}")
+  expect(await screen.findByText("Start Claude Code?")).toBeInTheDocument()
+  expect(screen.getByText(/Keep the tests green\./)).toBeInTheDocument()
+  await user.keyboard("{Enter}")
+  await waitFor(() => expect(run).toHaveBeenCalledWith({ project: "pocket-assistant", prompt: "Add a dark mode toggle." }))
+  expect(await screen.findByText("Started Claude Code in pocket-assistant")).toBeInTheDocument()
+})
 
 test("the bar reports the idle time itself, so the engine knows when input last happened", async () => {
   idle = 12
@@ -470,6 +493,7 @@ test("typing over a confirm row withdraws it: Enter runs nothing old and posts c
 test("the confirm headline comes from the tool and args, not the model's words", () => {
   expect(confirmHeadline({ tool: "close_app", args: { name: "x" } })).toBe("Close these windows?")
   expect(confirmHeadline({ tool: "arrange_windows", args: { minimise_all: true } })).toBe("Minimise all windows?")
+  expect(confirmHeadline({ tool: "claude_code", args: {} })).toBe("Start Claude Code?")
   expect(confirmHeadline({ tool: "arrange_windows", args: { left: "code", right: "chrome" } })).toBe("Put code left, chrome right?")
 })
 

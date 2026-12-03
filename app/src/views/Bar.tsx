@@ -27,6 +27,7 @@ type View =
 /** The confirm row's question, built from the tool and args, never from the model's own wording. */
 export function confirmHeadline(run: { tool: string; args: Record<string, unknown> }) {
   if (run.tool === "close_app") return "Close these windows?"
+  if (run.tool === "claude_code") return "Start Claude Code?"
   if (run.tool === "arrange_windows") {
     return run.args.minimise_all ? "Minimise all windows?" : `Put ${String(run.args.left)} left, ${String(run.args.right)} right?`
   }
@@ -309,7 +310,9 @@ export function Bar() {
       setView({ kind: "say", text: "Thinking…" })
       let data
       try {
-        const answer = await client.POST("/api/commands", { body: { text: command }, signal: AbortSignal.timeout(REQUEST_MS) })
+        // only the project names go to the engine; the folders stay on this machine
+        const projects = await invoke<Array<{ name: string }>>("get_projects").then((list) => list.map((p) => p.name)).catch(() => [])
+        const answer = await client.POST("/api/commands", { body: { text: command, projects }, signal: AbortSignal.timeout(REQUEST_MS) })
         data = answer.data
       } catch {
         data = undefined
@@ -382,7 +385,9 @@ export function Bar() {
             <div className="min-w-0 flex-1">
               <p className="font-medium">{confirmHeadline(view.run)}</p>
               {view.run.say && <p className="truncate text-xs text-mist-2">{view.run.say}</p>}
-              <p className="truncate text-xs text-mist-2">{view.windows}</p>
+              {view.run.tool === "claude_code"
+                ? <p className="max-h-36 overflow-y-auto whitespace-pre-wrap text-xs text-mist-2">{view.windows}</p>
+                : <p className="truncate text-xs text-mist-2">{view.windows}</p>}
             </div>
             <Button size="sm" data-selected="true" onClick={() => void confirm()} className="border border-mist font-medium ring-2 ring-mist/40 disabled:opacity-80">
               Confirm (Enter)

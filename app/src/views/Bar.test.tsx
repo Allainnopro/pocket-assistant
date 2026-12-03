@@ -51,7 +51,7 @@ async function setup(override?: (cmd: string) => Promise<unknown>) {
     if (cmd === "get_remote") return remoteOn
     if (cmd === "reveal_bar" || cmd === "show_bar_quietly" || cmd === "open_dashboard") return undefined
     if (cmd === "idle_seconds") return idle
-    if (cmd === "get_projects") return [{ name: "pocket-assistant", path: "C:\\Code\\Pocket-Assistant" }]
+    if (cmd === "get_projects") return { root: "C:\\Projects", projects: [{ name: "pocket-assistant", path: "C:\\Projects\\pocket-assistant" }] }
     const tool = tools[`${cmd}:${args?.tool}`]
     if (!tool) throw new Error(`unexpected ${cmd}`)
     return tool(args?.args as Record<string, unknown>)

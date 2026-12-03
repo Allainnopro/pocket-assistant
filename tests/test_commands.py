@@ -156,3 +156,13 @@ def test_the_prompt_lists_the_projects_it_was_given():
     r = command_request("claude: fix it", "claude-haiku-5-5", projects=["pocket-assistant", "thesis"])
     assert "pocket-assistant" in r.system and "thesis" in r.system
     assert "claude_code" in SYSTEM_PROMPT
+
+
+
+def test_claude_code_takes_a_project_or_a_folder_never_both():
+    p = parse_command(reply("claude_code", {"folder": r"C:\Users\me\Downloads\old repo", "prompt": "Fix the build."}))
+    assert p.args == {"folder": r"C:\Users\me\Downloads\old repo", "prompt": "Fix the build."}
+    for bad in ({"prompt": "x"}, {"project": "p", "folder": r"C:\x", "prompt": "x"},
+                {"folder": "x" * 261, "prompt": "x"}):
+        with pytest.raises(ValueError):
+            parse_command(reply("claude_code", bad))

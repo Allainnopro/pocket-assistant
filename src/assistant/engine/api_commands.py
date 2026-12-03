@@ -93,9 +93,24 @@ def _with_spotify_uri(args: dict, say: str, ctx, db) -> tuple[dict, str]:
     return {**args, "uri": found[0], "name": found[1]}, say
 
 
-def ask(ctx, db, text: str, projects: list[str] = ()) -> Offline | tuple[str | None, dict, str | None, str]:
+_EDGE = set(" \t\r\n\"'`.,;:!?")
+
+
+def _typed_whole(path: str, text: str) -> bool:
+    """The path appears in the text as a whole word, so a parent folder of what was typed never passes."""
+    path, text = path.casefold(), text.casefold()
+    at = text.find(path)
+    while at != -1:
+        end = at + len(path)
+        if (at == 0 or text[at - 1] in _EDGE) and (end == len(text) or text[end] in _EDGE):
+            return True
+        at = text.find(path, at + 1)
+    return False
+
+
+def ask(ctx, db, text: str, projects: list[str] = (), allow_folder: bool = False) -> Offline | tuple[str | None, dict, str | None, str]:
     """The AI step shared by the bar and Telegram: (tool, args, tier, say), with the YouTube or Spotify
-    lookup already done, or Offline."""
+    lookup already done, or Offline. Only the laptop's bar may name a folder outside the projects."""
     if ctx.llm is None:
         return Offline(offline="error", say="AI is not available.")
     request = command_request(text, ctx.cfg.llm.extract_model, projects)
@@ -109,11 +124,16 @@ def ask(ctx, db, text: str, projects: list[str] = ()) -> Offline | tuple[str | N
         return Offline(offline="error", say="The AI gave an unusable answer.")
     proposal = result.value
     args, say = proposal.args, proposal.say
-    if proposal.tool == "claude_code":  # only a project the machine sent, never a guess or a path
+    if proposal.tool == "claude_code" and "folder" in args:  # a path only when the owner typed it
+        if not allow_folder:
+            return None, {}, None, "Claude Code from here can use only a project, not a folder."
+        if not _typed_whole(args["folder"], text):
+            return None, {}, None, "Name the folder's full path in your command to use a folder outside your projects."
+    elif proposal.tool == "claude_code":  # only a project the machine sent, never a guess
         known = {p.casefold(): p for p in projects}
         if args["project"].casefold() not in known:
             return None, {}, None, (f"Claude Code can use {', '.join(projects)}." if projects else
-                                    "No Claude Code projects yet: add one in Settings → Desktop agent.")
+                                    "No Claude Code projects yet: set a projects folder on the Projects page.")
         args = {**args, "project": known[args["project"].casefold()]}
     if proposal.tool == "play" and args["platform"] == "youtube":
         args, say = _with_video_url(args, say)
@@ -124,7 +144,7 @@ def ask(ctx, db, text: str, projects: list[str] = ()) -> Offline | tuple[str | N
 
 @router.post("/api/commands")
 def propose(body: CommandIn, who: Authorized, ctx: Ctx, db: Db) -> Proposed | Offline:
-    answer = ask(ctx, db, body.text, body.projects)
+    answer = ask(ctx, db, body.text, body.projects, allow_folder=True)
     if isinstance(answer, Offline):
         return answer
     tool, args, tier, say = answer

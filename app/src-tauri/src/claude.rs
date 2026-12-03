@@ -1,4 +1,4 @@
-//! Claude Code from the bar (M7 part a): the owner's project list, starting `claude` in a visible console in a
+//! Claude Code from the bar (M7 part a): the owner's projects (the folders in one projects root), starting `claude` in a visible console in a
 //! project folder, and the `Stop` hook that reports each reply to the engine. The session runs on the owner's
 //! own subscription login: the API-key variables are removed, so it can never bill the API instead.
 
@@ -23,41 +23,128 @@ pub struct Project {
 }
 
 fn valid_name(name: &str) -> bool {
-    (1..=40).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    (1..=40).contains(&name.len())
+        && !name.starts_with('.')
+        && !name.ends_with('.') // Windows drops a trailing dot: "thesis." would name "thesis"
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
-/// The list as it may be saved: plain unique names, existing local disk folders, at most MAX_PROJECTS.
-pub fn validate(projects: Vec<Project>) -> Result<Vec<Project>, String> {
-    if projects.len() > MAX_PROJECTS {
-        return Err(format!("At most {MAX_PROJECTS} projects"));
+/// What the Projects page and the bar see: the root, its projects, or why there are none.
+#[derive(Serialize)]
+pub struct ProjectsView {
+    pub root: Option<String>,
+    pub suggestion: Option<String>,
+    pub projects: Vec<Project>,
+    pub problem: Option<String>,
+}
+
+/// (the saved root, a suggestion from an old project list file).
+pub fn load_root(file: &Path) -> (Option<String>, Option<String>) {
+    let Some(saved) = std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else {
+        return (None, None);
+    };
+    if let Some(root) = saved.get("root").and_then(Value::as_str) {
+        return (Some(root.to_string()), None);
     }
-    let mut seen = std::collections::HashSet::new();
-    for p in &projects {
-        if !valid_name(&p.name) {
-            return Err(format!("`{}`: a name is up to 40 letters, digits, dots, dashes or underscores", p.name));
-        }
-        if !seen.insert(p.name.to_lowercase()) {
-            return Err(format!("`{}` is in the list twice", p.name));
-        }
-        let path = Path::new(&p.path);
-        if !crate::tools::is_disk_path(path) || !path.is_dir() {
-            return Err(format!("`{}` is not a folder on this computer", p.path));
-        }
+    let first = saved.get(0).and_then(|p| p.get("path")).and_then(Value::as_str);
+    let parent = first.and_then(|p| Path::new(p).parent()).map(|p| p.to_string_lossy().to_string());
+    (None, parent)
+}
+
+pub fn save_root(file: &Path, root: &str) -> Result<(), String> {
+    let root = root.trim();
+    let path = Path::new(root);
+    if !crate::tools::is_disk_path(path) || !path.is_dir() {
+        return Err(format!("`{root}` is not a folder on this computer"));
     }
-    Ok(projects)
-}
-
-pub fn load(file: &Path) -> Vec<Project> {
-    std::fs::read_to_string(file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
-}
-
-pub fn save(file: &Path, projects: Vec<Project>) -> Result<(), String> {
-    let projects = validate(projects)?;
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("Can't create {}: {e}", dir.display()))?;
     }
-    std::fs::write(file, serde_json::to_string_pretty(&projects).expect("projects serialize"))
+    std::fs::write(file, serde_json::json!({"root": root}).to_string())
         .map_err(|e| format!("Can't write {}: {e}", file.display()))
+}
+
+fn is_hidden(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+    meta.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0
+}
+
+/// The root's plain subfolders (valid names, not hidden), newest first, at most MAX_PROJECTS.
+pub fn list(root: &Path) -> Result<Vec<Project>, String> {
+    let entries = std::fs::read_dir(root).map_err(|_| format!("The projects folder `{}` doesn't exist", root.display()))?;
+    let mut found: Vec<(std::time::SystemTime, Project)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|e| {
+            let meta = e.metadata().ok()?;
+            let name = e.file_name().to_str()?.to_string();
+            (meta.is_dir() && !is_hidden(&meta) && valid_name(&name)).then(|| {
+                let path = e.path().to_string_lossy().to_string();
+                (meta.modified().unwrap_or(std::time::UNIX_EPOCH), Project { name, path })
+            })
+        })
+        .collect();
+    found.sort_by_key(|f| std::cmp::Reverse(f.0));
+    Ok(found.into_iter().take(MAX_PROJECTS).map(|(_, p)| p).collect())
+}
+
+pub fn view(file: &Path) -> ProjectsView {
+    let (root, suggestion) = load_root(file);
+    let Some(root) = root else {
+        return ProjectsView { root: None, suggestion, projects: Vec::new(), problem: None };
+    };
+    match list(Path::new(&root)) {
+        Ok(projects) => ProjectsView { root: Some(root), suggestion: None, projects, problem: None },
+        Err(problem) => ProjectsView { root: Some(root), suggestion: None, projects: Vec::new(), problem: Some(problem) },
+    }
+}
+
+/// Makes a new project folder in the root.
+pub fn create(root: &Path, name: &str) -> Result<Project, String> {
+    if !valid_name(name) {
+        return Err(format!("`{name}`: a name is up to 40 letters, digits, dots, dashes or underscores, not starting with a dot"));
+    }
+    let path = root.join(name);
+    if path.exists() {
+        return Err(format!("`{name}` already exists"));
+    }
+    std::fs::create_dir(&path).map_err(|e| format!("Couldn't create `{name}`: {e}"))?;
+    Ok(Project { name: name.to_string(), path: path.to_string_lossy().to_string() })
+}
+
+/// The folder a delete may touch: a direct child of the root by its real location (so `..`, separators and a
+/// junction pointing elsewhere are all refused).
+pub fn delete_target(root: &Path, name: &str) -> Result<PathBuf, String> {
+    if !valid_name(name) {
+        return Err(format!("`{name}` isn't a project name"));
+    }
+    let real_root = root.canonicalize().map_err(|_| "The projects folder doesn't exist".to_string())?;
+    let real = root.join(name).canonicalize().map_err(|_| format!("`{name}` isn't in your projects folder"))?;
+    if real.parent() != Some(real_root.as_path()) || !real.is_dir() {
+        return Err(format!("`{name}` isn't a folder directly inside your projects folder"));
+    }
+    Ok(real)
+}
+
+/// Sends a folder to the Recycle Bin (recoverable), never deleting it outright.
+pub fn recycle(path: &Path) -> Result<(), String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::Shell::{
+        SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW,
+    };
+    let plain = path.to_string_lossy().trim_start_matches(r"\\?\").to_string(); // the shell can't take \\?\ paths
+    let from: Vec<u16> = plain.encode_utf16().chain([0, 0]).collect(); // a double-null-terminated list of one
+    let mut op = SHFILEOPSTRUCTW {
+        wFunc: FO_DELETE,
+        pFrom: PCWSTR(from.as_ptr()),
+        // WANTNUKEWARNING: if the bin can't take it (too big, no bin on that drive), Windows asks before
+        // deleting for good instead of doing it silently; a "No" comes back as an aborted operation.
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_WANTNUKEWARNING).0 as u16,
+        ..Default::default()
+    };
+    // SAFETY: `op` points at `from`, which lives across the call; no window handle is needed.
+    let code = unsafe { SHFileOperationW(&mut op) };
+    if code == 0 && !op.fAnyOperationsAborted.as_bool() { Ok(()) } else { Err(format!("Windows couldn't move it to the Recycle Bin ({code})")) }
 }
 
 /// The one-session settings: only the Stop hook in 7a (rules for remote sessions come with 7b).
@@ -67,7 +154,6 @@ pub fn session_settings(exe: &str) -> String {
 }
 
 pub struct CommandPlan {
-    pub program: &'static str,
     pub args: Vec<String>,
     pub cwd: PathBuf,
     pub removed_env: [&'static str; 3],
@@ -76,19 +162,28 @@ pub struct CommandPlan {
 /// What gets started: arguments as a list (never one shell string), the folder, and the variables removed.
 pub fn command_for(prompt: &str, settings_file: &Path, cwd: &Path) -> CommandPlan {
     CommandPlan {
-        program: "claude",
         args: vec![prompt.to_string(), "--settings".into(), settings_file.to_string_lossy().into()],
         cwd: cwd.to_path_buf(),
         removed_env: AUTH_VARS,
     }
 }
 
-fn args_of(args: &Value) -> Result<(String, String), String> {
+/// Where a session runs: one of the projects, or a folder the owner typed (laptop only).
+enum Place {
+    Project(String),
+    Folder(String),
+}
+
+fn args_of(args: &Value) -> Result<(Place, String), String> {
     let object = args.as_object().ok_or("Arguments must be an object")?;
-    if object.keys().any(|k| k != "project" && k != "prompt") {
-        return Err("Only `project` and `prompt` are accepted".to_string());
+    if object.keys().any(|k| !matches!(k.as_str(), "project" | "folder" | "prompt")) {
+        return Err("Only `project`, `folder` and `prompt` are accepted".to_string());
     }
-    let project = object.get("project").and_then(Value::as_str).ok_or("`project` must be text")?;
+    let place = match (object.get("project").and_then(Value::as_str), object.get("folder").and_then(Value::as_str)) {
+        (Some(name), None) => Place::Project(name.to_string()),
+        (None, Some(folder)) => Place::Folder(folder.trim().to_string()),
+        _ => return Err("Give a project or a folder".to_string()),
+    };
     let prompt = object.get("prompt").and_then(Value::as_str).ok_or("`prompt` must be text")?.trim();
     if prompt.is_empty() || prompt.chars().count() > MAX_PROMPT {
         return Err(format!("The prompt must be 1 to {MAX_PROMPT} characters"));
@@ -96,7 +191,29 @@ fn args_of(args: &Value) -> Result<(String, String), String> {
     if prompt.chars().any(|c| c.is_control() && c != '\n' && c != '\t' && c != '\r') {
         return Err("The prompt has control characters".to_string());
     }
-    Ok((project.to_string(), prompt_for_claude(prompt)))
+    Ok((place, prompt_for_claude(prompt)))
+}
+
+/// (what to call it, the folder) for a place, checked.
+fn resolve(place: &Place, projects: &[Project]) -> Result<(String, PathBuf), String> {
+    let (label, path) = match place {
+        Place::Project(name) => {
+            let project = find(name, projects)?;
+            (project.name.clone(), PathBuf::from(&project.path))
+        }
+        Place::Folder(folder) => {
+            let path = PathBuf::from(folder);
+            if !crate::tools::is_disk_path(&path) {
+                return Err(format!("`{folder}` isn't a full folder path on this computer"));
+            }
+            let label = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| folder.clone());
+            (label, path)
+        }
+    };
+    if !path.is_dir() {
+        return Err(format!("`{}` doesn't exist", path.display()));
+    }
+    Ok((label, path))
 }
 
 /// claude reads an argument starting with "-" as an option ("--help", "- Goal: …"); a leading space keeps it the
@@ -109,7 +226,7 @@ fn find<'a>(name: &str, projects: &'a [Project]) -> Result<&'a Project, String> 
     projects.iter().find(|p| p.name.eq_ignore_ascii_case(name)).ok_or_else(|| {
         let names: Vec<&str> = projects.iter().map(|p| p.name.as_str()).collect();
         if names.is_empty() {
-            "No Claude Code projects yet: add one in Settings → Desktop agent".to_string()
+            "No Claude Code projects yet: set a projects folder on the Projects page".to_string()
         } else {
             format!("`{name}` isn't one of your projects ({})", names.join(", "))
         }
@@ -118,12 +235,9 @@ fn find<'a>(name: &str, projects: &'a [Project]) -> Result<&'a Project, String> 
 
 /// The confirm row: the folder and the full prompt, or why it can't start.
 pub fn describe(args: &Value, projects: &[Project]) -> Result<String, String> {
-    let (name, prompt) = args_of(args)?;
-    let project = find(&name, projects)?;
-    if !Path::new(&project.path).is_dir() {
-        return Err(format!("`{}` no longer exists", project.path));
-    }
-    Ok(format!("Folder: {}\nPrompt:\n{prompt}", project.path))
+    let (place, prompt) = args_of(args)?;
+    let (_, path) = resolve(&place, projects)?;
+    Ok(format!("Folder: {}\nPrompt:\n{prompt}", path.display()))
 }
 
 /// Starts the confirmed session in a new console; `on_change` runs when the number of running sessions changes.
@@ -131,27 +245,32 @@ pub fn start(args: &Value, projects: &[Project], settings_file: &Path, on_change
     -> Result<String, String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-    let (name, prompt) = args_of(args)?;
-    let project = find(&name, projects)?;
+    let (place, prompt) = args_of(args)?;
+    let (label, path) = resolve(&place, projects)?;
     let exe = std::env::current_exe().map_err(|e| format!("Can't find this app's path: {e}"))?;
     std::fs::write(settings_file, session_settings(&exe.to_string_lossy()))
         .map_err(|e| format!("Can't write {}: {e}", settings_file.display()))?;
-    let plan = command_for(&prompt, settings_file, Path::new(&project.path));
+    let plan = command_for(&prompt, settings_file, &path);
     // shortcut: std inherits the parent's std handles; from the tray (no handles) claude gets the new console, but a
     // dev build started from a terminal hands it that terminal (checked live 2026-12-03). CreateProcessW without
     // STARTF_USESTDHANDLES if that ever matters outside development.
-    let mut command = std::process::Command::new(plan.program);
-    command.args(&plan.args).current_dir(&plan.cwd).creation_flags(CREATE_NEW_CONSOLE);
-    for var in plan.removed_env {
-        command.env_remove(var);
-    }
-    let mut child = command.spawn().map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound {
-            "Claude Code isn't installed: see deploy/README.md".to_string()
-        } else {
-            format!("Couldn't start Claude Code: {e}")
+    let mut spawned = None;
+    for program in claude_programs(std::env::var("USERPROFILE").ok().as_deref()) {
+        let mut command = std::process::Command::new(&program);
+        command.args(&plan.args).current_dir(&plan.cwd).creation_flags(CREATE_NEW_CONSOLE);
+        for var in plan.removed_env {
+            command.env_remove(var);
         }
-    })?;
+        match command.spawn() {
+            Ok(child) => {
+                spawned = Some(child);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("Couldn't start Claude Code: {e}")),
+        }
+    }
+    let mut child = spawned.ok_or("Claude Code isn't installed: see deploy/README.md")?;
     RUNNING.fetch_add(1, Ordering::SeqCst);
     on_change();
     std::thread::spawn(move || {
@@ -159,7 +278,17 @@ pub fn start(args: &Value, projects: &[Project], settings_file: &Path, on_change
         RUNNING.fetch_sub(1, Ordering::SeqCst);
         on_change();
     });
-    Ok(format!("Started Claude Code in {}", project.name))
+    Ok(format!("Started Claude Code in {label}"))
+}
+
+/// Where to look for claude: PATH first, then the native installer's folder. The app keeps the PATH it started
+/// with, so a Claude Code installed (or a PATH changed) after the app started is still found.
+fn claude_programs(user_profile: Option<&str>) -> Vec<PathBuf> {
+    let mut programs = vec![PathBuf::from("claude")];
+    if let Some(home) = user_profile {
+        programs.push(Path::new(home).join(".local").join("bin").join("claude.exe"));
+    }
+    programs
 }
 
 /// A folder name as a project name the engine accepts.
@@ -205,19 +334,72 @@ mod tests {
     }
 
     #[test]
-    fn projects_need_a_plain_unique_name_and_a_real_local_folder() {
-        let dir = temp_dir("p");
-        let ok = vec![Project { name: "pocket-assistant".into(), path: dir.to_string_lossy().into() }];
-        assert_eq!(validate(ok.clone()).unwrap(), ok);
-        for bad in [
-            vec![Project { name: "bad name".into(), path: dir.to_string_lossy().into() }],
-            vec![Project { name: "a".into(), path: r"C:\does\not\exist\here".into() }],
-            vec![Project { name: "a".into(), path: r"\\server\share".into() }],
-            vec![Project { name: "A".into(), path: dir.to_string_lossy().into() },
-                 Project { name: "a".into(), path: dir.to_string_lossy().into() }],
-        ] {
-            assert!(validate(bad).is_err());
+    fn projects_are_the_root_folders_plain_subfolders_newest_first() {
+        let root = temp_dir("root");
+        for name in ["older", "newer", ".git", "bad name", "hidden"] {
+            std::fs::create_dir_all(root.join(name)).unwrap();
         }
+        std::fs::write(root.join("file.txt"), "x").unwrap();
+        mark_hidden(&root.join("hidden"));
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        std::fs::write(root.join("newer").join("touch"), "x").unwrap();
+        let names: Vec<String> = list(&root).unwrap().into_iter().map(|p| p.name).collect();
+        assert_eq!(names, ["newer", "older"]);
+        assert!(list(&root.join("missing")).unwrap_err().contains("doesn't exist"));
+    }
+
+    fn mark_hidden(path: &Path) {
+        let _ = std::process::Command::new("attrib").arg("+h").arg(path).status();
+    }
+
+    #[test]
+    fn the_root_is_saved_and_an_old_list_only_suggests_one() {
+        let dir = temp_dir("rootfile");
+        let file = dir.join("projects.json");
+        std::fs::write(&file, r#"[{"name": "a", "path": "C:\\Code\\a"}]"#).unwrap();
+        assert_eq!(load_root(&file), (None, Some(r"C:\Code".to_string())));
+        save_root(&file, &dir.to_string_lossy()).unwrap();
+        assert_eq!(load_root(&file), (Some(dir.to_string_lossy().to_string()), None));
+        assert!(save_root(&file, r"\\server\share").is_err());
+        assert!(save_root(&file, r"C:\does\not\exist\here").is_err());
+    }
+
+    #[test]
+    fn creating_needs_a_plain_new_name() {
+        let root = temp_dir("create");
+        assert_eq!(create(&root, "thesis").unwrap().name, "thesis");
+        assert!(root.join("thesis").is_dir());
+        for bad in ["thesis", "..", ".hidden", "a\\b", "a/b", "bad name", ""] {
+            assert!(create(&root, bad).is_err(), "{bad}");
+        }
+        assert!(!valid_name("thesis.")); // final review: Windows drops a trailing dot, so it names another folder
+    }
+
+    #[test]
+    fn deleting_only_reaches_a_direct_child_of_the_root() {  // sidebar Review Focus 1
+        let root = temp_dir("delete");
+        std::fs::create_dir_all(root.join("thesis")).unwrap();
+        assert_eq!(delete_target(&root, "thesis").unwrap(), root.join("thesis").canonicalize().unwrap());
+        for bad in ["..", ".", "a\\b", "C:\\x", "missing", ""] {
+            assert!(delete_target(&root, bad).is_err(), "{bad}");
+        }
+        let outside = temp_dir("outside");
+        let link = root.join("link");
+        let _ = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&outside).status();
+        if link.exists() {
+            assert!(delete_target(&root, "link").is_err(), "a junction pointing outside is refused");
+        }
+    }
+
+    #[test]
+    fn a_typed_folder_is_shown_and_checked() {  // sidebar Review Focus 2
+        let dir = temp_dir("Tài liệu old repo");
+        let shown = describe(&json!({"folder": dir.to_string_lossy(), "prompt": "Fix it."}), &[]).unwrap();
+        assert!(shown.starts_with(&format!("Folder: {}", dir.to_string_lossy())));
+        for bad in [r"\\server\share", r"relative\path", r"C:\does\not\exist\here"] {
+            assert!(describe(&json!({"folder": bad, "prompt": "x"}), &[]).is_err(), "{bad}");
+        }
+        assert!(describe(&json!({"folder": dir.to_string_lossy(), "project": "p", "prompt": "x"}), &[]).is_err());
     }
 
     #[test]
@@ -234,12 +416,18 @@ mod tests {
     fn the_prompt_is_one_argument_and_the_api_key_never_reaches_the_session() {  // Review Focus 1 and 3
         let prompt = "Fix \"quotes\" & pipes | %PATH% ^ < >\nline two";
         let plan = command_for(prompt, Path::new(r"C:\s\session.json"), Path::new(r"C:\code\p"));
-        assert_eq!(plan.program, "claude");
         assert_eq!(plan.args, vec![prompt.to_string(), "--settings".into(), r"C:\s\session.json".into()]);
         assert_eq!(plan.cwd, PathBuf::from(r"C:\code\p"));
         for var in ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"] {
             assert!(plan.removed_env.contains(&var), "{var}");
         }
+    }
+
+    #[test]
+    fn claude_is_looked_up_on_path_then_in_its_standard_install_folder() {
+        assert_eq!(claude_programs(Some(r"C:\Users\me")),
+                   vec![PathBuf::from("claude"), PathBuf::from(r"C:\Users\me\.local\bin\claude.exe")]);
+        assert_eq!(claude_programs(None), vec![PathBuf::from("claude")]);
     }
 
     #[test]

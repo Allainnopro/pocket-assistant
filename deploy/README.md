@@ -321,9 +321,11 @@ Needs Spotify Premium on the account that owns the developer app.
    your subscription account. Don't set `ANTHROPIC_API_KEY`; the app removes it from sessions anyway, so they always
    use the subscription.
 4. Quit the tray app and start it again, so it sees the new PATH.
-5. Settings → Desktop agent → Claude Code projects: type a project's folder (for example
-   `C:\Users\you\Pocket-Assistant`) and press Add. The name is the folder's name.
-6. Press the hotkey and type, for example, `claude: add a dark mode toggle in Pocket-Assistant`. The bar shows the
+5. Sidebar → Agent → **Projects**: set your projects folder (for example `C:\Users\you\Projects`) and press
+   "Use this folder". Every folder inside it is a project; create new ones there, or delete one (it goes to the
+   Recycle Bin after you type its name).
+6. Press the hotkey and type, for example, `claude: add a dark mode toggle in pocket-assistant` (or name any folder's
+   full path, at the laptop only). The bar shows the
    folder and the rewritten prompt; Enter opens Claude Code in a new terminal window there. The laptop stays awake
    until that window closes. Each time Claude finishes a reply, a report comes to the bar if you're at the laptop,
    otherwise to Telegram.

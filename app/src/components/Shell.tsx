@@ -141,8 +141,8 @@ export function Shell() {
             <kbd className="rounded border border-line px-1 text-[10.5px]">Ctrl K</kbd>
           </button>
           <NavLink to="/settings" aria-label="Settings" title="Settings (g s)"
-                   className={({ isActive }) => cn("lamp-focus rounded-md border border-line p-1.5 transition-colors",
-                     isActive ? "bg-hover text-mist" : "text-mist-2 hover:text-mist")}>
+                   className={({ isActive }) => cn("lamp-focus rounded-md border p-1.5 transition-colors",
+                     isActive ? "border-lamp bg-hover text-lamp" : "border-line text-mist-2 hover:text-mist")}>
             <SettingsIcon className="size-4" aria-hidden />
           </NavLink>
         </div>

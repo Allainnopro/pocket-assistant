@@ -132,5 +132,6 @@ test("Settings is the gear beside Search, marked when open", async () => {
   expect(gear).not.toHaveAttribute("aria-current")
   fireEvent.click(gear)
   await waitFor(() => expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page"))
+  expect(screen.getByRole("link", { name: "Settings" })).toHaveClass("border-lamp", "text-lamp") // UI rule: clearly selected
   expect(location(router)).toBe("/settings")
 })

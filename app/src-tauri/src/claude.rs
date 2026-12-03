@@ -25,6 +25,7 @@ pub struct Project {
 fn valid_name(name: &str) -> bool {
     (1..=40).contains(&name.len())
         && !name.starts_with('.')
+        && !name.ends_with('.') // Windows drops a trailing dot: "thesis." would name "thesis"
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
@@ -129,14 +130,16 @@ pub fn delete_target(root: &Path, name: &str) -> Result<PathBuf, String> {
 pub fn recycle(path: &Path) -> Result<(), String> {
     use windows::core::PCWSTR;
     use windows::Win32::UI::Shell::{
-        SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE, SHFILEOPSTRUCTW,
+        SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW,
     };
     let plain = path.to_string_lossy().trim_start_matches(r"\\?\").to_string(); // the shell can't take \\?\ paths
     let from: Vec<u16> = plain.encode_utf16().chain([0, 0]).collect(); // a double-null-terminated list of one
     let mut op = SHFILEOPSTRUCTW {
         wFunc: FO_DELETE,
         pFrom: PCWSTR(from.as_ptr()),
-        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI).0 as u16,
+        // WANTNUKEWARNING: if the bin can't take it (too big, no bin on that drive), Windows asks before
+        // deleting for good instead of doing it silently; a "No" comes back as an aborted operation.
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_WANTNUKEWARNING).0 as u16,
         ..Default::default()
     };
     // SAFETY: `op` points at `from`, which lives across the call; no window handle is needed.
@@ -369,6 +372,7 @@ mod tests {
         for bad in ["thesis", "..", ".hidden", "a\\b", "a/b", "bad name", ""] {
             assert!(create(&root, bad).is_err(), "{bad}");
         }
+        assert!(!valid_name("thesis.")); // final review: Windows drops a trailing dot, so it names another folder
     }
 
     #[test]

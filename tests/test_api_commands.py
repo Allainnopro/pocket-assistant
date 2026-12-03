@@ -249,7 +249,7 @@ def test_a_project_not_in_the_list_is_refused(api):  # Review Focus 2
     assert body["tool"] is None and "thesis" in body["say"]
     use_llm(api, CLAUDE)
     body = post(api, "claude: dark mode").json()
-    assert body["tool"] is None and "Settings" in body["say"]
+    assert body["tool"] is None and "Projects page" in body["say"]
 
 
 
@@ -267,3 +267,16 @@ def test_a_folder_the_owner_didnt_type_is_refused(api):  # sidebar Review Focus 
     use_llm(api, claude_folder(r"C:\Windows\System32"))
     body = post(api, "claude: fix the build").json()
     assert body["tool"] is None and "folder" in body["say"]
+
+
+
+def test_a_parent_of_the_typed_folder_is_refused(api):  # final review: substring let C:\Users\me through
+    for proposed in (r"C:\Users\me", "C:\\", r"C:\Users\me\proj"):
+        use_llm(api, claude_folder(proposed))
+        body = post(api, r"claude: fix it in C:\Users\me\project").json()
+        assert body["tool"] is None, proposed
+
+
+def test_the_typed_folder_may_be_followed_by_punctuation_or_quotes(api):
+    use_llm(api, claude_folder(r"C:\Users\me\project"))
+    assert post(api, r'claude: fix it in "C:\Users\me\project".').json()["tool"] == "claude_code"

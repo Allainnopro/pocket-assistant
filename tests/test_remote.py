@@ -170,3 +170,12 @@ def test_a_claimed_command_is_not_expired_until_it_has_had_time_to_run(api, told
     remote.expire(api.store, api.clock())
     assert api.store.conn.execute("SELECT status, detail FROM commands WHERE id = ?", (cid,)).fetchone()[:] == (
         "failed", "no result from laptop")
+
+
+
+def test_telegram_can_never_name_a_folder(api):  # 7b rule: remote sessions stay in the projects folder
+    device(api, "laptop")
+    use_llm(api, message(tool="claude_code", args={"folder": r"C:\Users\me\x", "prompt": "Fix."}, say="ok"))
+    reply = remote.queue_remote(api.store, api.app.state.ctx, r"claude: fix C:\Users\me\x")
+    assert "folder" in reply.lower()
+    assert api.store.conn.execute("SELECT COUNT(*) FROM commands WHERE tool = 'claude_code'").fetchone()[0] == 0

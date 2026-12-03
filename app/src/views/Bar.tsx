@@ -311,7 +311,8 @@ export function Bar() {
       let data
       try {
         // only the project names go to the engine; the folders stay on this machine
-        const projects = await invoke<Array<{ name: string }>>("get_projects").then((list) => list.map((p) => p.name)).catch(() => [])
+        const projects = await invoke<{ projects: Array<{ name: string }> }>("get_projects")
+          .then((view) => view.projects.map((p) => p.name)).catch(() => [])
         const answer = await client.POST("/api/commands", { body: { text: command, projects }, signal: AbortSignal.timeout(REQUEST_MS) })
         data = answer.data
       } catch {

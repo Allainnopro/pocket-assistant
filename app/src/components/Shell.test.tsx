@@ -109,3 +109,28 @@ test("nothing inside the shell can make the window itself scroll", async () => {
   const shell = nav.closest("aside")!.parentElement as HTMLElement
   expect(shell.className.split(" ")).toEqual(expect.arrayContaining(["h-svh", "relative", "overflow-hidden"]))
 })
+
+test("pages sit in groups that collapse and stay collapsed", async () => {
+  localStorage.removeItem("sidebar.collapsed")
+  const { unmount } = renderApp("/opportunities", quiet)
+  const inbox = await screen.findByRole("button", { name: "Inbox" })
+  expect(screen.getByRole("button", { name: "Agent" })).toHaveAttribute("aria-expanded", "true")
+  expect(screen.getByRole("link", { name: /Projects/ })).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: /Command history/ })).toBeInTheDocument()
+  fireEvent.click(inbox)
+  expect(inbox).toHaveAttribute("aria-expanded", "false")
+  expect(screen.queryByRole("link", { name: /Today/ })).toBeNull()
+  unmount()
+  renderApp("/opportunities", quiet)
+  expect(await screen.findByRole("button", { name: "Inbox" })).toHaveAttribute("aria-expanded", "false")
+  localStorage.removeItem("sidebar.collapsed")
+})
+
+test("Settings is the gear beside Search, marked when open", async () => {
+  const { router } = renderApp("/", quiet)
+  const gear = await screen.findByRole("link", { name: "Settings" })
+  expect(gear).not.toHaveAttribute("aria-current")
+  fireEvent.click(gear)
+  await waitFor(() => expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page"))
+  expect(location(router)).toBe("/settings")
+})

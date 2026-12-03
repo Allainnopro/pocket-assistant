@@ -1,8 +1,10 @@
 import type { RouteObject } from "react-router"
 import { createHashRouter } from "react-router"
 import { Shell } from "./components/Shell"
+import { Commands } from "./views/Commands"
 import { Emails } from "./views/Emails"
 import { Opportunities } from "./views/Opportunities"
+import { Projects } from "./views/Projects"
 import { Reports } from "./views/Reports"
 import { Settings } from "./views/Settings"
 import { Today } from "./views/Today"
@@ -17,6 +19,8 @@ export const routes: RouteObject[] = [
       { path: "opportunities", Component: Opportunities },
       { path: "emails", Component: Emails },
       { path: "reports", Component: Reports },
+      { path: "projects", Component: Projects },
+      { path: "commands", Component: Commands },
       { path: "settings", Component: Settings },
     ],
   },

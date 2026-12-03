@@ -5,7 +5,6 @@ import { useAuth } from "@/api/auth"
 import { unwrap } from "@/api/client"
 import { keys } from "@/api/keys"
 import { useOnline } from "@/api/online"
-import { CommandHistory } from "@/components/CommandHistory"
 import { DesktopAgent } from "@/components/DesktopAgent"
 import { LoadError } from "@/components/EmptyState"
 import { ProfileForm } from "@/components/profile/ProfileForm"
@@ -171,11 +170,6 @@ export function Settings() {
         <section className={section}>
           <h2 className={heading} style={step(3)}>Desktop agent</h2>
           <DesktopAgent style={step} />
-        </section>
-
-        <section className={section}>
-          <h2 className={heading} style={step(3)}>Command history</h2>
-          <CommandHistory />
         </section>
 
         <section className={section}>

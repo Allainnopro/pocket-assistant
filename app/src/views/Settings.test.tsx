@@ -32,8 +32,8 @@ const FORM = {
 /** The engine's answer to a save: the saved profile, plus the kinds list it always adds. */
 const echo = async (r: Request) => ({ ...(await r.json()), all_kinds: FORM.all_kinds })
 
-function render(data: Settings, answers: Record<string, unknown> = {}) {
-  return renderApp("/settings", engine({
+function render(data: Settings, answers: Record<string, unknown> = {}, at = "/settings") {
+  return renderApp(at, engine({
     "/api/settings": data,
     "/api/profile": FORM,
     "/api/opportunities": { tab_total: 0, total: 0, items: [] },
@@ -444,34 +444,6 @@ function inApp() {
 const desktop = async () => (await screen.findByText("Hotkey")).closest("[data-desktop-row]") as HTMLElement
 const recorderName = /Press the new combo/
 
-const projectsRow = async () => (await screen.findByText("Claude Code projects")).closest("[data-desktop-row]") as HTMLElement
-
-test("Claude Code projects are listed, added by folder and removed", async () => {
-  inApp()
-  const user = userEvent.setup()
-  render(settings())
-  const row = await projectsRow()
-  expect(await within(row).findByText("pocket-assistant")).toBeInTheDocument()
-  await user.type(within(row).getByRole("textbox", { name: "Project folder" }), "C:\\Code\\thesis")
-  await user.click(within(row).getByRole("button", { name: "Add" }))
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_projects", { projects: [
-    { name: "pocket-assistant", path: "C:\\Code\\Pocket-Assistant" }, { name: "thesis", path: "C:\\Code\\thesis" }] }))
-  expect(await within(row).findByText("thesis")).toBeInTheDocument()
-  await user.click(within(row).getByRole("button", { name: "Remove pocket-assistant" }))
-  await waitFor(() => expect(projects).toEqual([{ name: "thesis", path: "C:\\Code\\thesis" }]))
-})
-
-test("a refused project shows why", async () => {
-  inApp()
-  projectsError = "`C:\\nope` is not a folder on this computer"
-  const user = userEvent.setup()
-  render(settings())
-  const row = await projectsRow()
-  await user.type(within(row).getByRole("textbox", { name: "Project folder" }), "C:\\nope")
-  await user.click(within(row).getByRole("button", { name: "Add" }))
-  expect(await screen.findByText("`C:\\nope` is not a folder on this computer")).toBeInTheDocument()
-})
-
 test("the remote mode switch shows its state and turns it on", async () => {
   inApp()
   render(settings())
@@ -559,9 +531,9 @@ const ROWS = [
   { id: 0, created_at: "2026-11-28 09:00:00", device_id: 1, text: "what is the weather", tool: null, args: null, tier: null, status: "none", detail: null, source: "telegram" },
 ]
 
-test("history lists text, tool, outcome and time, newest first", async () => {
-  render(settings(), { "/api/commands": ROWS })
-  const list = (await screen.findByText("Command history")).closest("section") as HTMLElement
+test("history lists text, tool, outcome and time, newest first, on its own page", async () => {
+  render(settings(), { "/api/commands": ROWS }, "/commands")
+  const list = (await screen.findByRole("heading", { name: "Command history" })).closest("section") as HTMLElement
   const rows = await within(list).findAllByRole("listitem")
   expect(rows).toHaveLength(3)
   expect(within(rows[0]).getByText("play Để Ai Cần")).toBeInTheDocument()
@@ -576,7 +548,15 @@ test("history lists text, tool, outcome and time, newest first", async () => {
 })
 
 test("history asks for the latest 5 rows only and has an empty state", async () => {
-  const { calls } = render(settings(), { "/api/commands": [] })
+  const { calls } = render(settings(), { "/api/commands": [] }, "/commands")
   expect(await screen.findByText("No commands yet.")).toBeInTheDocument()
   expect(calls.some((c) => new URL(c.url).searchParams.get("limit") === "5")).toBe(true)
+})
+
+test("Settings no longer holds the command history or the projects", async () => {
+  inApp()
+  render(settings(), { "/api/commands": ROWS })
+  await screen.findByRole("heading", { name: "Desktop agent" })
+  expect(screen.queryByRole("heading", { name: "Command history" })).toBeNull()
+  expect(screen.queryByText("Claude Code projects")).toBeNull()
 })

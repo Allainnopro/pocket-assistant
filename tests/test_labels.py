@@ -37,10 +37,15 @@ def store(tmp_path):
 
 
 @pytest.fixture
-def job(tmp_path, store, server):
+def lines():
+    return []
+
+
+@pytest.fixture
+def job(tmp_path, store, server, lines):
     (tmp_path / "config.toml").write_text('[gmail]\naddress = "me@gmail.com"\n', encoding="utf-8")
     cfg = load_config(tmp_path / "config.toml")
-    return LabelJob(store, lambda: gmail_imap.open_label_writer(cfg), lambda line: None)
+    return LabelJob(store, lambda: gmail_imap.open_label_writer(cfg), lines.append)
 
 
 def mail(store, msgid, kind, *, status="extracted", label=None, age=timedelta(days=1)):
@@ -128,12 +133,32 @@ def test_a_label_removed_by_hand_is_not_put_back(store, server, job):
     assert sign_ins(server) == 1 and server.messages[0].labels == "Work"
 
 
-def test_an_email_gone_from_gmail_is_not_looked_for_again(store, server, job):
+def assert_only_counts(lines):
+    for private in ("3 new jobs", "Job Alerts", "example.com", format(ID_1, "x")[:-1]):
+        assert private not in " ".join(lines)
+
+
+def test_an_email_gone_from_gmail_is_not_looked_for_again(store, server, job, lines):
     mail(store, ID_2 + 1, "study")
     job(NOW)
     assert written(store, ID_2 + 1) == "Jarvis/Study" and server.stores == 0
+    assert lines == ["labels: 0 email(s) now Jarvis/Study, 1 not in Gmail"]
+    assert_only_counts(lines)
     job(NOW)
     assert sign_ins(server) == 1
+
+
+def test_an_empty_search_records_nothing(store, server, job, lines):
+    mail(store, ID_1, "study")
+    mail(store, ID_2, "jobs")
+    server.search_hits = []
+    job(NOW)
+    assert (written(store, ID_1), written(store, ID_2)) == (None, None) and server.stores == 0
+    assert lines == ["labels: Gmail's search found no mail at all; trying again later"]
+    assert_only_counts(lines)
+    server.search_hits = None
+    job(NOW)
+    assert (written(store, ID_1), written(store, ID_2)) == ("Jarvis/Study", "Jarvis/Jobs")
 
 
 def test_a_brand_new_email_the_search_misses_is_tried_again(store, server, job):

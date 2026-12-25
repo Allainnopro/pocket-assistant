@@ -41,6 +41,9 @@ class LabelJob:
             with self.writer() as box:
                 # shortcut: the newest 5000 of 31 days; page the search if a month ever holds more
                 refs = {ref.id: ref for ref in box.search("newer_than:31d", 5000)}
+                if not refs:  # mail is due, so an empty month is a bad answer, not deleted mail
+                    self.log("labels: Gmail's search found no mail at all; trying again later")
+                    return
                 for wanted, rows in due.items():
                     self._write(box, refs, wanted, rows, now)
         except Exception as exc:
@@ -60,4 +63,6 @@ class LabelJob:
         done = [(wanted, r["message_id"]) for r in rows if r["message_id"] in refs or r["received_at"] < lagging]
         with self.store.transaction():
             self.store.conn.executemany("UPDATE mail_items SET gmail_label = ? WHERE message_id = ?", done)
-        self.log(f"labels: {len(done)} email(s) now {wanted or 'unlabelled'}")
+        gone = len(done) - len(found)  # recorded without a label, so this line is their only trace
+        self.log(f"labels: {len(found)} email(s) now {wanted or 'unlabelled'}"
+                 + (f", {gone} not in Gmail" if gone else ""))

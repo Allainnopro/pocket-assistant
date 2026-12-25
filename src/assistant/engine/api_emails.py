@@ -119,9 +119,10 @@ def list_emails(_: Authorized, ctx: Ctx, db: Db, section: Literal["important", "
 
 def _junk_rows(db: Store, ctx: ApiContext) -> list[sqlite3.Row]:
     """What the database calls junk, newest first. Whether it is still in the inbox only Gmail knows."""
+    # Any other status was never read, so it may ask for something or try to instruct the AI
     return db.conn.execute(
         f"""SELECT {MAIL_COLUMNS}, {SIGHTINGS} AS opportunity_count FROM mail_items m
-            WHERE m.received_at >= :since AND {KIND_SQL} IN ('social', 'promo') AND m.status != 'new'
+            WHERE m.received_at >= :since AND {KIND_SQL} IN ('social', 'promo') AND m.status IN ('extracted', 'no_items', 'filtered')
             AND NOT {URGENT_SQL} AND m.needs_action = 0 AND m.injection_flag = 0 ORDER BY m.received_at DESC""",
         {"since": (ctx.clock() - timedelta(days=JUNK_DAYS)).isoformat(),
          "urgent_since": urgent_since(ctx.clock)}).fetchall()

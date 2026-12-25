@@ -56,8 +56,9 @@ def stores(server):
 
 
 def test_junk_is_what_is_in_the_inbox_now(api, server):
-    older = junk(api, server, 0, "social", when="2026-11-01T01:00:00+00:00")
-    newer = junk(api, server, 1, "promo")
+    older = junk(api, server, 0, "social", when="2026-11-01T01:00:00+00:00", status="no_items")
+    newer = junk(api, server, 1, "promo")  # extracted
+    dropped = junk(api, server, 12, "promo", when="2026-10-31T01:00:00+00:00", status="filtered")
     junk(api, server, 2, labels="Work")  # already archived
     junk(api, server, 3, labels=STARRED)
     junk(api, server, 4, rule_urgent=1)
@@ -69,8 +70,17 @@ def test_junk_is_what_is_in_the_inbox_now(api, server):
         junk(api, server, n, kind)
 
     body = api.get("/api/emails/junk")
-    assert [e["message_id"] for e in body["items"]] == [newer, older] and body["truncated"] is False
+    assert [e["message_id"] for e in body["items"]] == [newer, older, dropped] and body["truncated"] is False
     assert not any(c.startswith("SELECT") for c in server.commands)
+
+
+@pytest.mark.parametrize("status", ["expired", "refused", "invalid", "error"])
+def test_mail_the_ai_never_read_is_not_junk(api, server, status):
+    a = junk(api, server, 0, status=status)  # nobody knows whether it asks for something
+    assert listed(api) == []
+    server.commands.clear()
+    assert archive(api, [a]).status_code == 409
+    assert server.commands == [] and INBOX in server.messages[0].labels
 
 
 def test_the_inbox_is_read_from_the_labels_not_from_the_search(api, server, monkeypatch):

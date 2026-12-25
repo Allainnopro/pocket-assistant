@@ -3,7 +3,7 @@
 Why a price table in code? So every price change is a reviewed, dated
 commit, and an old config.toml can never silently price calls at $0. The
 table was checked against the live pricing page on PRICES_AS_OF; the
-Anthropic Console workspace limit ($10/month) is the backstop if it drifts.
+Anthropic Console workspace limit ($15/month) is the backstop if it drifts.
 
 Two rules keep the cap honest:
 - "Fail expensive, never free": a model missing from the table is priced
@@ -236,8 +236,8 @@ def check_dollars(name: str, value: float) -> None:
 
 @dataclass(frozen=True)
 class Caps:
-    monthly_soft_usd: float = 5.0   # above it: only essential calls (extraction) still run
-    daily_usd: float = 1.0          # above it: nothing runs until tomorrow (stops runaway loops)
+    monthly_soft_usd: float = 10.0  # above it: only essential calls (extraction) still run
+    daily_usd: float = 1.5          # above it: nothing runs until tomorrow (stops runaway loops)
 
 
 @dataclass(frozen=True)

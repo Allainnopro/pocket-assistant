@@ -200,7 +200,7 @@ def test_llm_settings_default_to_the_approved_plan(tmp_path):
     (tmp_path / "config.toml").write_text("", encoding="utf-8")
     llm = load_config(tmp_path / "config.toml").llm
     assert (llm.extract_model, llm.digest_model, llm.digest_effort) == ("claude-haiku-5-5", "claude-opus-5-5", "low")
-    assert (llm.caps.monthly_soft_usd, llm.caps.daily_usd) == (5.0, 1.0)
+    assert (llm.caps.monthly_soft_usd, llm.caps.daily_usd) == (10.0, 1.5)
 
 
 @pytest.mark.parametrize("section, message", [
@@ -261,7 +261,7 @@ def test_costs_command_shows_spend_tokens_and_estimates(tmp_path, capsys):
     store.close()
     show_costs(cfg, now_utc=now)
     out = capsys.readouterr().out
-    assert "this month: $0.4823 of $5.00 soft cap (10%)" in out
+    assert "this month: $0.4823 of $10.00 soft cap (5%)" in out
     assert re.search(r"digest +claude-opus-5-5 +ok +1 +\$0\.0500 +4,000 +1,700 +1,000 ", out)
     assert re.search(r"extract +claude-haiku-5-5 +ok +1 +\$0\.0003 +1,900 +300 +0 ", out)
     assert re.search(r"digest +claude-opus-5-5 +unknown +1 +\$0\.4320 ", out)

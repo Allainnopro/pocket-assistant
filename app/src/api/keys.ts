@@ -7,6 +7,7 @@ export const keys = {
   tabCount: (tab: string) => ["tabCount", tab] as const,
   emails: (params: object) => ["emails", params] as const,
   email: (id: string) => ["email", id] as const,
+  junk: ["junk"] as const,
   search: (q: string) => ["search", q] as const,
   spend: (days: number) => ["spend", days] as const,
   digests: ["digests"] as const,

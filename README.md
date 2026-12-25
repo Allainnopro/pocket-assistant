@@ -80,6 +80,9 @@ The engine replaces running `sync`, `filter`, `extract` and `rescore` by hand:
 - **Every 30 seconds** it notices an edit to `profile.toml` and re-ranks everything. A
   broken edit is reported and the last good profile stays in use.
 - **Every 5 minutes** it gives sorted emails from the last 30 days their `Jarvis/` label in Gmail.
+- **At 07:30, at 21:30 and on Sunday at 20:00** it writes a briefing and sends it to the app or
+  Telegram. Code writes the list; the AI adds an opening and short notes while the caps ($10 a
+  month, $1.50 a day) allow. Past the caps, the list goes out without them.
 - **Every hour** it deletes email bodies older than 7 days (the privacy rule).
 - If Gmail refuses the password, it says what to run and tries the same one only hourly, so
   repeated failures can't get the account locked. A new one is used within a minute or two.

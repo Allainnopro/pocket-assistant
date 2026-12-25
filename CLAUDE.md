@@ -8,7 +8,7 @@ A single-user personal assistant. The engine runs on a Google Cloud VM (reached 
 2. **Inbox Butler**: triages Gmail, including university Outlook mail auto-forwarded to Gmail.
 3. **Companion**: an original tsundere chibi on the desktop (Tauri 2), plus a Telegram bot for the phone. Text only, no voice.
 
-Budget: LLM soft cap $5/month and $1/day in config.toml (the $10 soft cap arrives with M8); the hard backstop is the Anthropic Console workspace limit (set it to $15). Owner is a solo developer and AI student.
+Budget: LLM soft cap $10/month and $1.50/day in config.toml; the hard backstop is the Anthropic Console workspace limit (set it to $15). Owner is a solo developer and AI student.
 
 **The goal is bigger than email.** The owner wants a Jarvis-like all-rounder assistant: laptop control, driving Claude Code, Telegram remote control, a living desktop mascot, and 24/7 background work. Email and the opportunity radar are only the first part. Read "The Jarvis plan" below before planning any milestone, and keep each milestone pointed at it.
 
@@ -77,7 +77,7 @@ src/assistant/  models.py config.py gmail_imap.py gmail_message.py parser.py sto
                 engine/telegram_alerts.py (urgent-email and deadline alerts)
                 spotify.py (Spotify sign-in, find, play) engine/api_spotify.py (play endpoint, sign-in state)
                 engine/remote.py (remote mode: target, queue, expiry) engine/api_remote.py (a device's remote flag)
-                engine/presence.py (where the owner is; deliver by presence) engine/reports.py (template reports)
+                engine/presence.py (where the owner is; deliver by presence) engine/reports.py (briefings: facts, sending)
                 engine/api_claude.py (Claude Code reports) engine/labels.py (Jarvis/ labels on sorted mail)
 app/            the dashboard (React + Vite); app/src-tauri/ the desktop app (Tauri 2: tray, connects to the engine)
                 app/src-tauri/src/tools.rs (the laptop tools and their confirms), settings.rs (per-machine hotkey)
@@ -87,7 +87,8 @@ app/src/        views/Bar.tsx (the hotkey command bar), lib/patterns.ts (offline
                 components/ClearJunk.tsx (Emails, Other tab: archive the ticked junk)
 app/src/data/   bundled level, interest and place lists
 scripts/build_places.py   rebuilds places.json from GeoNames (raw downloads in git-ignored scripts/.geonames/)
-src/assistant/tsundere.md   character card (system prompt for chat + digest)
+src/assistant/briefing.py   a briefing as saved, and the one AI call that writes its words
+src/assistant/tsundere.md   character card (system prompt for briefings, later chat)
 tests/                  offline tests, no network or account needed
 ```
 
@@ -116,7 +117,7 @@ assistant auth | sync --days 7 | list [--source X] | stats
 - [ ] **M5: Cloud engine** (code done; live move done 2026-11-28, issue #6; a few live checks still to record). The profile form (PR #9) follows it. The engine on a free Google Cloud VM; the PC and laptop are viewers (Connect screen, offline banner, profile editor in Settings); nightly backups downloaded by the keeper PC. Spec: `docs/superpowers/specs/2026-11-26-m5-cloud-engine-design.md`.
 - [x] **M6: Telegram + desktop agent.** Part 1, the desktop agent (hotkey command bar, direct Windows tools, YouTube), is done: merged in PR #13 and live on the VM (2026-12-01). Spec: `docs/superpowers/specs/2026-11-30-m6a-desktop-agent-design.md`. Part 2 is done too, merged and live: 2a Telegram chat and alerts (PR #17, spec `docs/superpowers/specs/2026-12-01-m6b-telegram-chat-design.md`), 2b remote mode (PR #22), 2c presence routing and reports (PR #23).
 - [ ] **M7: Claude Code.** Driving Claude Code, relaying its permission requests, remote mode. Part a (start Claude Code from the bar) is merged (PR #25) and live. Part b (from Telegram) is on hold since 2026-12-25.
-- [ ] **M8: Mail writes + briefings.** Narrow Gmail writes (own labels, archive, drafts), calendar through Apps Script, AI briefings and drafts. 8a (labels and archiving) is merged (PR #27) and live; 8b, 8c and 8d are not done.
+- [ ] **M8: Mail writes + briefings.** Narrow Gmail writes (own labels, archive, drafts), calendar through Apps Script, AI briefings and drafts. 8a (labels and archiving) is merged (PR #27) and live; 8b (AI-written briefings) is built, not merged; 8c and 8d are not done.
 - [ ] **M9: Mascot.** Live2D mascot (spike first; pixi-live2d-display needs PIXI v6) and chat.
 - [ ] **M10: Installer.**
 

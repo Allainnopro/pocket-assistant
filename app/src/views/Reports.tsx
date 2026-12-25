@@ -3,10 +3,11 @@ import { Bar, BarChart, Rectangle, XAxis, type BarShapeProps } from "recharts"
 import { useAuth } from "@/api/auth"
 import { unwrap } from "@/api/client"
 import { keys } from "@/api/keys"
+import { BriefingBody, TITLES } from "@/components/Briefing"
 import { KINDS, kindOf, type Kind } from "@/lib/kinds"
 import { step } from "@/lib/motion"
 import { dateLabel, fillDays, type SpendDay } from "@/lib/series"
-import { hcmcDate } from "@/lib/time"
+import { clock, hcmcDate } from "@/lib/time"
 import { PALETTE } from "@/tokens"
 
 const money = (usd: number) => `$${usd.toFixed(2)}`
@@ -44,7 +45,7 @@ function WeekTable({ caption, columns, label, weeks, pick }: {
 export function Reports() {
   const { client } = useAuth()
   const spend = useQuery({ queryKey: keys.spend(30), queryFn: () => unwrap(client.GET("/api/reports/spend", { params: { query: { days: 30 } } })) })
-  const digests = useQuery({ queryKey: keys.digests, queryFn: () => unwrap(client.GET("/api/reports/digests")) })
+  const briefings = useQuery({ queryKey: keys.briefings, queryFn: () => unwrap(client.GET("/api/reports/briefings")) })
   const items = useQuery({ queryKey: keys.items(8), queryFn: () => unwrap(client.GET("/api/reports/items", { params: { query: { weeks: 8 } } })) })
   const today = hcmcDate(new Date())
 
@@ -84,14 +85,18 @@ export function Reports() {
       })()}
 
       <section className={card} style={step(2)}>
-        <h2 className={heading}>Digests</h2>
-        {digests.data && digests.data.digests.length === 0 && <p className="text-sm text-mist-2">No digests yet. They start with Telegram.</p>}
-        {digests.data?.digests.map((d) => (
-          <div key={d.digest_date} data-digest className="flex items-center justify-between border-t border-line pt-1.5 text-sm">
-            <span className="text-mist tabular-nums">{d.digest_date}</span>
-            <span className="text-mist-2">{d.item_count} items</span>
-            <span className="text-mist-2">{d.sent_at ? "Sent" : d.send_error ? `Not sent: ${d.send_error}` : "Not sent yet"}</span>
-          </div>
+        <h2 className={heading}>Briefings</h2>
+        {briefings.data && briefings.data.briefings.length === 0 && <p className="text-sm text-mist-2">No briefings yet. The first one comes at 07:30.</p>}
+        {briefings.data?.briefings.map((b) => (
+          <details key={`${b.kind} ${b.period}`} className="border-t border-line pt-1.5 text-sm">
+            <summary className="lamp-focus cursor-pointer rounded">
+              <span className="text-mist tabular-nums">{dateLabel(hcmcDate(new Date(b.created_at)))}</span>{" "}
+              <span className="ml-4 text-mist tabular-nums">{`${TITLES[b.kind]} · ${clock(b.created_at)}`}</span>{" "}
+              <span className="ml-4 text-mist-2">{b.sent_at ? "Sent" : "Not sent yet"}</span>
+              {b.reason && <>{" "}<span className="ml-4 text-xs text-mist-2">{`Template: ${b.reason}`}</span></>}
+            </summary>
+            <BriefingBody briefing={b} />
+          </details>
         ))}
       </section>
 

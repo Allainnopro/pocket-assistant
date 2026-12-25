@@ -130,11 +130,11 @@ def _cap(item: str) -> str:
     return item + "…"
 
 
-def split(items: list[str], header: str = "") -> list[str]:
+def split(items: list[str], header: str = "", sep: str = "\n\n") -> list[str]:
     """Join items into messages under LIMIT, breaking only between items."""
     messages, current = [], header
     for item in map(_cap, items):
-        joined = f"{current}\n\n{item}" if current else item
+        joined = f"{current}{sep}{item}" if current else item
         if utf16_len(joined) <= LIMIT:
             current = joined
         else:

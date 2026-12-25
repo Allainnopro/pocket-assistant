@@ -34,7 +34,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-assistant = ["platforms.json"]
+assistant = ["platforms.json", "tsundere.md"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

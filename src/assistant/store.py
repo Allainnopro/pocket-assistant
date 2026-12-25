@@ -361,6 +361,24 @@ def _v15_gmail_label(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE mail_items ADD COLUMN gmail_label TEXT")
 
 
+def _v16_briefings(conn: sqlite3.Connection) -> None:
+    """M8 part b: each briefing as written, so it is sent again, and shown, without a second AI call.
+    The `digests` table never got a row; briefings take its place."""
+    conn.execute(
+        """CREATE TABLE briefings (
+               kind TEXT NOT NULL CHECK (kind IN ('morning', 'evening', 'weekly')),
+               period TEXT NOT NULL,
+               created_at TEXT NOT NULL,
+               counts TEXT NOT NULL,
+               opening TEXT,
+               reason TEXT,
+               sections TEXT NOT NULL,
+               PRIMARY KEY (kind, period)
+           )"""
+    )
+    conn.execute("DROP TABLE digests")
+
+
 MIGRATIONS: list[Migration] = [
     Migration("v1: drop recipient lists and own sent mail", _v1_drop_recipient_lists),
     Migration("v2: vacuum away the dropped data", _v2_vacuum, transactional=False),
@@ -377,6 +395,7 @@ MIGRATIONS: list[Migration] = [
     Migration("v13: remote mode", _v13_remote),
     Migration("v14: presence and reports", _v14_presence_reports),
     Migration("v15: gmail label", _v15_gmail_label),
+    Migration("v16: briefings", _v16_briefings),
 ]
 
 BODY_RETENTION_DAYS = 7
@@ -655,6 +674,13 @@ class Store:
         with self.conn:
             return self.conn.execute(
                 "DELETE FROM commands WHERE created_at < datetime('now', ?)", (f"-{int(days)} days",)
+            ).rowcount
+
+    def purge_old_briefings(self, days: int = COMMAND_RETENTION_DAYS) -> int:
+        """They hold email subjects, so they go when commands do."""
+        with self.conn:
+            return self.conn.execute(
+                "DELETE FROM briefings WHERE datetime(created_at) < datetime('now', ?)", (f"-{int(days)} days",)
             ).rowcount
 
     # --- LLM cost ledger -------------------------------------------------------

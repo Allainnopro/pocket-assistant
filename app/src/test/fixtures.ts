@@ -23,3 +23,22 @@ export function detail(id: number, more: Partial<Detail> = {}): Detail {
     ...more,
   }
 }
+
+type Briefing = components["schemas"]["Briefing"]
+
+/** A saved briefing: an opportunity, an email, and a section that is only a line. */
+export function briefing(more: Partial<Briefing> = {}): Briefing {
+  return {
+    kind: "morning", period: "2026-11-17", created_at: "2026-11-17T00:30:00+00:00", sent_at: "2026-11-17T00:30:05+00:00",
+    counts: "1 new pick, 1 urgent email", opening: "Do the hackathon first. Hmph.", reason: null,
+    sections: [
+      { title: "New picks", empty: "Nothing new.", items: [
+        { kind: "opportunity", text: "HCMC AI Hackathon 2026", id: 12, url: "https://example.com/12", due: "2026-11-21", score: 92,
+          note: "Online, and it fits your Python work." }] },
+      { title: "Urgent emails", empty: "None.", items: [{ kind: "email", text: "Confirm your seat", sender: "Example University" }] },
+      { title: "Deadlines tomorrow", empty: "None.", items: [] },
+      { title: null, empty: "AI spend today: $0.12", items: [] },
+    ],
+    ...more,
+  }
+}

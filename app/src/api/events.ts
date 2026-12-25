@@ -73,8 +73,8 @@ export function invalidationFor(event: EngineEvent): QueryKey[] {
       return [["profileText"], ["profile"]]
     case "remote_command":
       return [["commands"]]
-    case "pc_alert":
-      return []
+    case "pc_alert": // a briefing that was just sent raises one
+      return [["today"], ["briefings"]]
   }
 }
 

@@ -32,8 +32,8 @@ TAILNET_HOST = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net")
 @dataclass(frozen=True)
 class LlmConfig:
     """Models and money. Defaults are the approved plan (D1, D4): Haiku 5.5
-    extracts, Opus 5.5 at low effort writes the digest, $5/month soft cap
-    (above it only extraction runs), $1/day hard stop."""
+    extracts, Opus 5.5 at low effort writes the digest, $10/month soft cap
+    (above it only extraction runs), $1.50/day hard stop."""
     extract_model: str = "claude-haiku-5-5"
     digest_model: str = "claude-opus-5-5"
     digest_effort: str = "low"

@@ -6,7 +6,6 @@ means one in Ho Chi Minh City, so its edges are turned into UTC before comparing
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
@@ -14,6 +13,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
+from ..briefing import Briefing, find
 from ..costs import TIMEZONE, local_period
 from ..errors import SecretError
 from ..rank import score
@@ -28,6 +28,7 @@ router = APIRouter()
 UPCOMING_DAYS = 7      # today and the next 6
 NEEDS_ACTION_DAYS = 7
 TOP_PICKS = 5
+BRIEFINGS_LISTED = 15  # a week: two a day and the weekly one
 
 
 def local_day(utc: str) -> date:
@@ -70,6 +71,7 @@ class Today(BaseModel):
     upcoming_deadlines: list[OpportunityRow]
     spend: Spend
     status: Status
+    briefing: Briefing | None  # the latest one written today
 
 
 @router.get("/api/today")
@@ -96,6 +98,7 @@ def today(_: Authorized, ctx: Ctx, db: Db) -> Today:
     month, day_local = local_period(ctx.clock())
     month_usd, today_usd = db.llm_spent(month, day_local)
     caps = ctx.cfg.llm.caps
+    briefings = find(db, "datetime(b.created_at) >= :start AND datetime(b.created_at) < :end", params)
     return Today(
         counts=Counts(new_today=count(f"{OPEN} AND {NEW_TODAY}"),
                       deadlines_this_week=count(upcoming), starred=count("starred = 1"),
@@ -106,7 +109,8 @@ def today(_: Authorized, ctx: Ctx, db: Db) -> Today:
         spend=Spend(month_usd=month_usd, today_usd=today_usd, monthly_soft_cap_usd=caps.monthly_soft_usd,
                     daily_cap_usd=caps.daily_usd),
         status=Status(last_ok_check_at=db.get_state("last_ok_check_at"),
-                      last_check_error=db.get_state("last_check_error"), problems=ctx.bus.problems()))
+                      last_check_error=db.get_state("last_check_error"), problems=ctx.bus.problems()),
+        briefing=briefings[0] if briefings else None)
 
 
 class SpendDay(BaseModel):
@@ -135,25 +139,13 @@ def spend_report(_: Authorized, ctx: Ctx, db: Db, days: Annotated[int, Query(ge=
                        monthly_soft_cap_usd=ctx.cfg.llm.caps.monthly_soft_usd)
 
 
-class Digest(BaseModel):
-    digest_date: str
-    created_at: str
-    sent_at: str | None
-    send_error: str | None
-    item_count: int
+class BriefingReport(BaseModel):
+    briefings: list[Briefing]
 
 
-class DigestReport(BaseModel):
-    digests: list[Digest]
-
-
-@router.get("/api/reports/digests")
-def digests_report(_: Authorized, db: Db) -> DigestReport:
-    found = db.conn.execute("SELECT digest_date, created_at, sent_at, send_error, item_ids FROM digests "
-                            "ORDER BY digest_date DESC").fetchall()
-    return DigestReport(digests=[Digest(digest_date=r["digest_date"], created_at=r["created_at"], sent_at=r["sent_at"],
-                                        send_error=r["send_error"], item_count=len(json.loads(r["item_ids"])))
-                                 for r in found])
+@router.get("/api/reports/briefings")
+def briefings_report(_: Authorized, db: Db) -> BriefingReport:
+    return BriefingReport(briefings=find(db)[:BRIEFINGS_LISTED])
 
 
 class Week(BaseModel):

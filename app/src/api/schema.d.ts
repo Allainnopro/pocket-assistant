@@ -245,15 +245,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/reports/digests": {
+    "/api/reports/briefings": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Digests Report */
-        get: operations["digests_report_api_reports_digests_get"];
+        /** Briefings Report */
+        get: operations["briefings_report_api_reports_briefings_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -561,6 +561,64 @@ export interface components {
             /** Kept */
             kept: number;
         };
+        /** Briefing */
+        Briefing: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "morning" | "evening" | "weekly";
+            /** Period */
+            period: string;
+            /** Created At */
+            created_at: string;
+            /** Counts */
+            counts: string;
+            /** Opening */
+            opening: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Sections */
+            sections: components["schemas"]["BriefingSection"][];
+            /** Sent At */
+            sent_at?: string | null;
+        };
+        /** BriefingItem */
+        BriefingItem: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "opportunity" | "email" | "line";
+            /** Text */
+            text: string;
+            /** Id */
+            id?: number | null;
+            /** Url */
+            url?: string | null;
+            /** Due */
+            due?: string | null;
+            /** Score */
+            score?: number | null;
+            /** Note */
+            note?: string | null;
+            /** Sender */
+            sender?: string | null;
+        };
+        /** BriefingReport */
+        BriefingReport: {
+            /** Briefings */
+            briefings: components["schemas"]["Briefing"][];
+        };
+        /** BriefingSection */
+        BriefingSection: {
+            /** Title */
+            title: string | null;
+            /** Items */
+            items: components["schemas"]["BriefingItem"][];
+            /** Empty */
+            empty: string;
+        };
         /** Caps */
         Caps: {
             /** Monthly Soft Usd */
@@ -649,24 +707,6 @@ export interface components {
         DeviceList: {
             /** Devices */
             devices: components["schemas"]["Device"][];
-        };
-        /** Digest */
-        Digest: {
-            /** Digest Date */
-            digest_date: string;
-            /** Created At */
-            created_at: string;
-            /** Sent At */
-            sent_at: string | null;
-            /** Send Error */
-            send_error: string | null;
-            /** Item Count */
-            item_count: number;
-        };
-        /** DigestReport */
-        DigestReport: {
-            /** Digests */
-            digests: components["schemas"]["Digest"][];
         };
         /** EmailDetail */
         EmailDetail: {
@@ -1199,6 +1239,7 @@ export interface components {
             upcoming_deadlines: components["schemas"]["OpportunityRow"][];
             spend: components["schemas"]["Spend"];
             status: components["schemas"]["Status"];
+            briefing: components["schemas"]["Briefing"] | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1643,7 +1684,7 @@ export interface operations {
             };
         };
     };
-    digests_report_api_reports_digests_get: {
+    briefings_report_api_reports_briefings_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -1658,7 +1699,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DigestReport"];
+                    "application/json": components["schemas"]["BriefingReport"];
                 };
             };
         };

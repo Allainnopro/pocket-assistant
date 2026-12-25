@@ -15,7 +15,7 @@ src/assistant/
   parser.py        raw Gmail JSON -> MailItem (MIME walk, HTML->text, source tagging)
   store.py         SQLite, dedupe on Gmail message id
   cli.py           assistant auth | sync | list | stats
-character/tsundere.md   character card for Phase 1+
+src/assistant/tsundere.md   character card for Phase 1+
 tests/test_parser.py    offline tests for the parser
 tests/test_gmail_imap.py    offline tests against a fake IMAP server (fake keyring, no Google calls)
 ```

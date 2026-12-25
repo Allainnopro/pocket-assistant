@@ -87,7 +87,7 @@ app/src/        views/Bar.tsx (the hotkey command bar), lib/patterns.ts (offline
                 components/ClearJunk.tsx (Emails, Other tab: archive the ticked junk)
 app/src/data/   bundled level, interest and place lists
 scripts/build_places.py   rebuilds places.json from GeoNames (raw downloads in git-ignored scripts/.geonames/)
-character/tsundere.md   character card (system prompt for chat + digest)
+src/assistant/tsundere.md   character card (system prompt for chat + digest)
 tests/                  offline tests, no network or account needed
 ```
 

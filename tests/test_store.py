@@ -5,9 +5,11 @@ Run: pytest
 
 import re
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from assistant import briefing
 from assistant.models import MailItem
 from assistant.store import MIGRATIONS, Migration, Store, schema_version
 
@@ -504,6 +506,30 @@ def test_commands_older_than_90_days_are_purged(tmp_path):
     store.conn.commit()
     assert store.purge_old_commands() == 1
     assert [r["text"] for r in store.recent_commands(5)] == ["new"]
+
+
+def a_briefing(period="2026-11-03", created_at="2026-11-03T00:30:00+00:00"):
+    item = briefing.BriefingItem(kind="opportunity", text="AI Hackathon", id=1, score=90, note="Fits you.")
+    section = briefing.BriefingSection(title="New picks", items=[item], empty="Nothing new.")
+    return briefing.Briefing(kind="morning", period=period, created_at=created_at, counts="1 new pick",
+                             opening="Start here.", reason=None, sections=[section])
+
+
+def test_v16_adds_briefings(tmp_path):
+    db = tmp_path / "a.db"
+    Store(db, migrations=MIGRATIONS[:15]).close()
+    store = Store(db)
+    briefing.save(store, a_briefing())
+    assert briefing.find(store) == [a_briefing()]
+
+
+def test_briefings_older_than_90_days_are_purged(tmp_path):
+    store = Store(tmp_path / "a.db")
+    now = datetime.now(timezone.utc)
+    briefing.save(store, a_briefing("old", (now - timedelta(days=91)).isoformat(timespec="seconds")))
+    briefing.save(store, a_briefing("new", (now - timedelta(days=89)).isoformat(timespec="seconds")))
+    assert store.purge_old_briefings() == 1
+    assert [b.period for b in briefing.find(store)] == ["new"]
 
 
 def test_v12_adds_the_telegram_alerts_table(tmp_path):

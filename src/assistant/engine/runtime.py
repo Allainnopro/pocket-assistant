@@ -95,7 +95,7 @@ class Engine:
                 ("backup", BACKUP_EVERY, BackupJob(cfg.db_path, backup_folder(cfg), bus, say)),
                 ("telegram_alerts", ALERT_EVERY, AlertJob(self.store, cfg, bus, say)),
                 ("remote_expiry", EXPIRE_EVERY, lambda now: expire(self.store, now)),
-                ("reports", REPORT_EVERY, ReportsJob(self.store, cfg, bus)),
+                ("reports", REPORT_EVERY, ReportsJob(self.store, cfg, bus, llm)),
                 ("labels", LABEL_EVERY, LabelJob(self.store, label_writer, say)),
             ]
         jobs.append(("profile_watch", PROFILE_EVERY, ProfileWatchJob(self.store, cfg, self.holder, bus, say)))

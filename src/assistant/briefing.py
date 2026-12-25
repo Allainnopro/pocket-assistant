@@ -1,4 +1,4 @@
-"""The words the AI writes around a briefing's list: an opening and a note per opportunity.
+"""A briefing as it is saved, and the words the AI writes around its list: an opening and a note per opportunity.
 
 The list itself (titles, dates, scores, links, counts) is written by code.
 Titles, subjects and names in the facts come from strangers' email, so they go
@@ -11,6 +11,7 @@ import json
 from datetime import datetime
 from functools import cache
 from importlib import resources
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
@@ -22,6 +23,8 @@ from .llm import LLM, LlmRequest, call_logged, output_schema
 from .store import Store
 
 OPENING_CHARS, NOTE_CHARS, CALL_TIMEOUT_S = 400, 140, 60.0
+Kind = Literal["morning", "evening", "weekly"]
+TITLES = {"morning": "Morning briefing", "evening": "Evening wrap-up", "weekly": "Weekly review"}
 
 TASK = """\
 # Your task
@@ -107,3 +110,45 @@ def write_words(store: Store, llm: LLM, facts: dict, cfg: Config, now: datetime)
     if result.outcome == "ok":
         return result.value, None
     return None, "the AI declined to write it" if result.outcome == "refused" else "the AI's reply did not fit"
+
+
+class BriefingItem(BaseModel):
+    kind: Literal["opportunity", "email", "line"]
+    text: str                  # the title, the subject, or a whole line of counts
+    id: int | None = None      # opportunities only, like url, due, score and note
+    url: str | None = None
+    due: str | None = None
+    score: int | None = None
+    note: str | None = None
+    sender: str | None = None  # emails: a name or a domain, never an address; None when flagged
+
+
+class BriefingSection(BaseModel):
+    title: str | None          # None: `empty` is a line of its own ("AI spend today: $0.12")
+    items: list[BriefingItem]
+    empty: str
+
+
+class Briefing(BaseModel):
+    kind: Kind
+    period: str
+    created_at: str            # UTC, ISO
+    counts: str                # "2 deadlines soon, 1 new pick, 1 urgent email"
+    opening: str | None        # None: the template
+    reason: str | None         # why there are no AI words
+    sections: list[BriefingSection]
+    sent_at: str | None = None  # from reports_sent
+
+
+def save(db: Store, briefing: Briefing) -> None:
+    row = briefing.model_dump(exclude={"sent_at"})
+    row["sections"] = json.dumps(row["sections"], ensure_ascii=False)
+    db.conn.execute(f"INSERT INTO briefings ({', '.join(row)}) VALUES ({', '.join(':' + c for c in row)})", row)
+    db.conn.commit()
+
+
+def find(db: Store, where: str = "1", params: dict | None = None) -> list[Briefing]:
+    """Newest first. `where` is SQL from our code, never from a request."""
+    rows = db.conn.execute(f"SELECT b.*, s.sent_at FROM briefings b LEFT JOIN reports_sent s USING (kind, period) "
+                           f"WHERE {where} ORDER BY b.created_at DESC", params or {}).fetchall()
+    return [Briefing(**{**dict(r), "sections": json.loads(r["sections"])}) for r in rows]

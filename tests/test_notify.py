@@ -109,3 +109,7 @@ def test_split_counts_utf16_and_splits_only_between_items():
 def test_split_caps_an_oversized_item():
     msgs = split(["x" * 10_000])
     assert len(msgs) == 1 and utf16_len(msgs[0]) <= LIMIT and msgs[0].endswith("…")
+
+
+def test_split_with_its_own_separator():
+    assert split(["a", "b"], "h", sep="\n") == ["h\na\nb"]

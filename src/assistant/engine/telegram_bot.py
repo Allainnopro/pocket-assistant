@@ -113,14 +113,17 @@ def _deadlines(store: Store, ctx: ApiContext, now_utc: datetime) -> list[str]:
     return split([_opportunity(r) for r in rows], f"<b>Deadlines, next {DEADLINE_DAYS} days</b>")
 
 
+def email_line(sender: str | None, subject: str) -> str:
+    """Both are the sender's own words, so they can't become links."""
+    who = f"<b>{esc(defang(sender))}</b>: " if sender is not None else ""
+    return f"• {who}{esc(defang(subject))}"
+
+
 def urgent_lines(rows) -> list[str]:
-    """Sender name and subject only: never the body, never an address. Both are the sender's own
-    words, so they can't become links; a mail that tried to instruct the AI shows no words at all."""
-    def line(r) -> str:
-        if r["injection_flag"]:
-            return f"• {FLAGGED}"
-        return f"• <b>{esc(defang(sender_name(r['sender'], r['sender_domain'])))}</b>: {esc(defang(r['subject']))}"
-    return [line(r) for r in rows]
+    """Sender name and subject only: never the body, never an address. A mail that tried to instruct
+    the AI shows no words at all."""
+    return [email_line(None, FLAGGED) if r["injection_flag"] else
+            email_line(sender_name(r["sender"], r["sender_domain"]), r["subject"]) for r in rows]
 
 
 def _urgent(store: Store, ctx: ApiContext, now_utc: datetime) -> list[str]:

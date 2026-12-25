@@ -79,6 +79,7 @@ The engine replaces running `sync`, `filter`, `extract` and `rescore` by hand:
   (at most 7).
 - **Every 30 seconds** it notices an edit to `profile.toml` and re-ranks everything. A
   broken edit is reported and the last good profile stays in use.
+- **Every 5 minutes** it gives sorted emails from the last 30 days their `Jarvis/` label in Gmail.
 - **Every hour** it deletes email bodies older than 7 days (the privacy rule).
 - If Gmail refuses the password, it says what to run and tries the same one only hourly, so
   repeated failures can't get the account locked. A new one is used within a minute or two.

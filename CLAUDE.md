@@ -31,7 +31,7 @@ Budget: LLM soft cap $5/month and $1/day in config.toml (the $10 soft cap arrive
   - Permission requests are relayed to Telegram.
   - Sessions started remotely are restricted to the project folder, with deny rules for delete, install, registry and network upload.
 - **M8 Mail writes + briefings.**
-  - Narrow IMAP writes, through a second allow-list: add and remove only our ten Jarvis/ labels and archive (remove the Inbox label). These are built (8a) and have replaced the read-only hard rule. APPEND of drafts is future work (8d). Never delete, expunge or send; `smtplib` stays banned.
+  - Narrow IMAP writes, through a second allow-list: add and remove only our ten Jarvis/ labels and archive (remove the Inbox label). These are live (8a) and have replaced the read-only hard rule. APPEND of drafts is future work (8d). Never delete, expunge or send; `smtplib` stays banned.
   - Calendar through a user-owned Apps Script web app, called with a shared secret.
   - AI-written briefings, event lines, mascot chat and reply drafts.
   - Caps: soft $10/month, hard $15 in the Console, $1.50/day.
@@ -51,7 +51,8 @@ Budget: LLM soft cap $5/month and $1/day in config.toml (the $10 soft cap arrive
 - **Done 2026-12-02:** M6 part 2b remote mode (PR #22, spec `docs/superpowers/specs/2026-12-01-m6c-remote-mode-design.md`); 2c presence routing and template reports (spec `docs/superpowers/specs/2026-12-02-m6d-presence-reports-design.md`).
 - **M7 split (owner, 2026-12-03):** 7a start Claude Code from the bar (spec `docs/superpowers/specs/2026-12-03-m7a-claude-code-design.md`), 7b from Telegram (permission relay, folder restriction, deny rules).
 - **M8 split (2026-12-25):** 8a labels and archiving (spec `docs/superpowers/specs/2026-12-25-m8a-gmail-labels-design.md`), 8b AI-written briefings and the higher caps, 8c calendar through Apps Script, 8d reply drafts.
-- **Next up:** M8 part a is built but not merged or live yet. M7 part b is on hold since 2026-12-25: the owner is first trying Claude's own Remote Control from the phone. The M5 live checks are skipped for now by the owner's choice.
+- **Done 2026-12-25:** M8 part a, labels and archiving, merged in PR #27 and live on the VM.
+- **Next up:** M8 part b, AI-written briefings (spec `docs/superpowers/specs/2026-12-25-m8b-ai-briefings-design.md`). M7 part b is on hold since 2026-12-25: the owner is first trying Claude's own Remote Control from the phone. The M5 live checks are skipped for now by the owner's choice.
 
 ## How to work with the owner
 - Explain every non-trivial change like a senior engineer teaching a student: what it does, why this design, what the tradeoff is. Keep it simple.
@@ -115,7 +116,7 @@ assistant auth | sync --days 7 | list [--source X] | stats
 - [ ] **M5: Cloud engine** (code done; live move done 2026-11-28, issue #6; a few live checks still to record). The profile form (PR #9) follows it. The engine on a free Google Cloud VM; the PC and laptop are viewers (Connect screen, offline banner, profile editor in Settings); nightly backups downloaded by the keeper PC. Spec: `docs/superpowers/specs/2026-11-26-m5-cloud-engine-design.md`.
 - [x] **M6: Telegram + desktop agent.** Part 1, the desktop agent (hotkey command bar, direct Windows tools, YouTube), is done: merged in PR #13 and live on the VM (2026-12-01). Spec: `docs/superpowers/specs/2026-11-30-m6a-desktop-agent-design.md`. Part 2 is done too, merged and live: 2a Telegram chat and alerts (PR #17, spec `docs/superpowers/specs/2026-12-01-m6b-telegram-chat-design.md`), 2b remote mode (PR #22), 2c presence routing and reports (PR #23).
 - [ ] **M7: Claude Code.** Driving Claude Code, relaying its permission requests, remote mode. Part a (start Claude Code from the bar) is merged (PR #25) and live. Part b (from Telegram) is on hold since 2026-12-25.
-- [ ] **M8: Mail writes + briefings.** Narrow Gmail writes (own labels, archive, drafts), calendar through Apps Script, AI briefings and drafts. 8a (labels and archiving) is built, not merged or live yet; 8b, 8c and 8d are not done.
+- [ ] **M8: Mail writes + briefings.** Narrow Gmail writes (own labels, archive, drafts), calendar through Apps Script, AI briefings and drafts. 8a (labels and archiving) is merged (PR #27) and live; 8b, 8c and 8d are not done.
 - [ ] **M9: Mascot.** Live2D mascot (spike first; pixi-live2d-display needs PIXI v6) and chat.
 - [ ] **M10: Installer.**
 

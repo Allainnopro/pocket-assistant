@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, test, vi } from "vitest"
-import { row } from "@/test/fixtures"
+import { briefing, row } from "@/test/fixtures"
 import { engine, renderApp } from "@/test/renderApp"
 
 type Today = Record<string, unknown>
@@ -14,6 +14,7 @@ function today(more: Partial<Today> = {}): Today {
     upcoming_deadlines: [row(3, { title: "Climate Ideathon", deadline: "2026-11-21" })],
     spend: { month_usd: 0.08, today_usd: 0.01, monthly_soft_cap_usd: 5, daily_cap_usd: 1 },
     status: { last_ok_check_at: "2026-11-17T14:42:00+00:00", last_check_error: null, problems: {} },
+    briefing: null,
     ...more,
   }
 }
@@ -139,4 +140,53 @@ test("the page arrives top to bottom: greeting, then cards, then rows", async ()
 test("needs-action rows show their kind's dot", async () => {
   render(today())
   expect(await screen.findByRole("img", { name: "Urgent · Uni admin" })).toBeInTheDocument()
+})
+
+test("the day's briefing shows its opening, and its list on request", async () => {
+  render(today({ briefing: briefing() }))
+  expect(await screen.findByRole("heading", { name: "Morning briefing · 07:30" })).toBeInTheDocument()
+  expect(screen.getByText("Do the hackathon first. Hmph.")).toBeVisible()
+  expect(screen.queryByText("1 new pick, 1 urgent email")).toBeNull()
+  const title = screen.getByRole("link", { name: "HCMC AI Hackathon 2026", hidden: true })
+  expect(title).not.toBeVisible()
+  await userEvent.click(screen.getByText("Show the 2 items"))
+  expect(title).toBeVisible()
+  expect(title).toHaveAttribute("href", "/opportunities?tab=all&id=12")
+  const item = title.closest("li") as HTMLElement
+  expect(item).toHaveTextContent("due Sat 21 Nov · 92")
+  expect(within(item).getByText("Online, and it fits your Python work.")).toBeVisible()
+  const list = title.closest("details") as HTMLElement
+  expect(within(list).getByText("Example University")).toBeVisible()
+  expect(within(list).getByText("Confirm your seat").closest("a")).toBeNull()
+  expect(within(list).getByText("None.")).toBeVisible()
+  expect(within(list).getByText("AI spend today: $0.12")).toBeVisible()
+})
+
+test("a briefing without AI words shows its counts, and keeps the reason for Reports", async () => {
+  render(today({ briefing: briefing({ opening: null, reason: "the AI call failed (Timeout)" }) }))
+  expect(await screen.findByText("1 new pick, 1 urgent email")).toBeVisible()
+  expect(screen.queryByText(/Template:/)).toBeNull()
+})
+
+test("a blank subject says so, and a flagged email is shown as it is", async () => {
+  const emails = [{ kind: "email" as const, text: "", sender: "Example University" }, { kind: "email" as const, text: "An email was held back" }]
+  render(today({ briefing: briefing({ sections: [{ title: "Urgent emails", empty: "None.", items: emails }] }) }))
+  await userEvent.click(await screen.findByText("Show the 2 items"))
+  const list = screen.getByText("Show the 2 items").closest("details") as HTMLElement
+  expect(within(list).getByText("(no subject)")).toBeVisible()
+  expect(within(list).getByText("An email was held back")).toBeVisible()
+})
+
+test.each([
+  [[{ kind: "email" as const, text: "One" }], "Show the item"],
+  [[], "Show the details"],
+])("the briefing's list is labelled by how many items it holds (%#)", async (items, label) => {
+  render(today({ briefing: briefing({ sections: [{ title: "Urgent emails", empty: "None.", items }] }) }))
+  expect(await screen.findByText(label)).toBeInTheDocument()
+})
+
+test("no briefing today, no briefing card", async () => {
+  render(today())
+  await screen.findByText("Climate Ideathon")
+  expect(screen.queryByRole("heading", { name: /briefing|wrap-up|review/i })).toBeNull()
 })

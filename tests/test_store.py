@@ -521,6 +521,7 @@ def test_v16_adds_briefings(tmp_path):
     store = Store(db)
     briefing.save(store, a_briefing())
     assert briefing.find(store) == [a_briefing()]
+    assert store.conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'digests'").fetchone() is None
 
 
 def test_briefings_older_than_90_days_are_purged(tmp_path):

@@ -362,7 +362,8 @@ def _v15_gmail_label(conn: sqlite3.Connection) -> None:
 
 
 def _v16_briefings(conn: sqlite3.Connection) -> None:
-    """M8 part b: each briefing as written, so it is sent again, and shown, without a second AI call."""
+    """M8 part b: each briefing as written, so it is sent again, and shown, without a second AI call.
+    The `digests` table never got a row; briefings take its place."""
     conn.execute(
         """CREATE TABLE briefings (
                kind TEXT NOT NULL CHECK (kind IN ('morning', 'evening', 'weekly')),
@@ -375,6 +376,7 @@ def _v16_briefings(conn: sqlite3.Connection) -> None:
                PRIMARY KEY (kind, period)
            )"""
     )
+    conn.execute("DROP TABLE digests")
 
 
 MIGRATIONS: list[Migration] = [

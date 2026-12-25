@@ -612,17 +612,17 @@
         }
       }
     },
-    "/api/reports/digests": {
+    "/api/reports/briefings": {
       "get": {
-        "summary": "Digests Report",
-        "operationId": "digests_report_api_reports_digests_get",
+        "summary": "Briefings Report",
+        "operationId": "briefings_report_api_reports_briefings_get",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DigestReport"
+                  "$ref": "#/components/schemas/BriefingReport"
                 }
               }
             }
@@ -1298,6 +1298,220 @@
         ],
         "title": "ArchiveResult"
       },
+      "Briefing": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "morning",
+              "evening",
+              "weekly"
+            ],
+            "title": "Kind"
+          },
+          "period": {
+            "type": "string",
+            "title": "Period"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "counts": {
+            "type": "string",
+            "title": "Counts"
+          },
+          "opening": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingSection"
+            },
+            "type": "array",
+            "title": "Sections"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "period",
+          "created_at",
+          "counts",
+          "opening",
+          "reason",
+          "sections"
+        ],
+        "title": "Briefing"
+      },
+      "BriefingItem": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "opportunity",
+              "email",
+              "line"
+            ],
+            "title": "Kind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "sender": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sender"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "BriefingItem"
+      },
+      "BriefingReport": {
+        "properties": {
+          "briefings": {
+            "items": {
+              "$ref": "#/components/schemas/Briefing"
+            },
+            "type": "array",
+            "title": "Briefings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "briefings"
+        ],
+        "title": "BriefingReport"
+      },
+      "BriefingSection": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "empty": {
+            "type": "string",
+            "title": "Empty"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "items",
+          "empty"
+        ],
+        "title": "BriefingSection"
+      },
       "Caps": {
         "properties": {
           "monthly_soft_usd": {
@@ -1573,69 +1787,6 @@
           "devices"
         ],
         "title": "DeviceList"
-      },
-      "Digest": {
-        "properties": {
-          "digest_date": {
-            "type": "string",
-            "title": "Digest Date"
-          },
-          "created_at": {
-            "type": "string",
-            "title": "Created At"
-          },
-          "sent_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sent At"
-          },
-          "send_error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Send Error"
-          },
-          "item_count": {
-            "type": "integer",
-            "title": "Item Count"
-          }
-        },
-        "type": "object",
-        "required": [
-          "digest_date",
-          "created_at",
-          "sent_at",
-          "send_error",
-          "item_count"
-        ],
-        "title": "Digest"
-      },
-      "DigestReport": {
-        "properties": {
-          "digests": {
-            "items": {
-              "$ref": "#/components/schemas/Digest"
-            },
-            "type": "array",
-            "title": "Digests"
-          }
-        },
-        "type": "object",
-        "required": [
-          "digests"
-        ],
-        "title": "DigestReport"
       },
       "EmailDetail": {
         "properties": {
@@ -3284,6 +3435,16 @@
           },
           "status": {
             "$ref": "#/components/schemas/Status"
+          },
+          "briefing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Briefing"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -3293,7 +3454,8 @@
           "needs_action",
           "upcoming_deadlines",
           "spend",
-          "status"
+          "status",
+          "briefing"
         ],
         "title": "Today"
       },

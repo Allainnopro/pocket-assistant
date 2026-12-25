@@ -10,7 +10,7 @@ export const keys = {
   junk: ["junk"] as const,
   search: (q: string) => ["search", q] as const,
   spend: (days: number) => ["spend", days] as const,
-  digests: ["digests"] as const,
+  briefings: ["briefings"] as const,
   items: (weeks: number) => ["items", weeks] as const,
   settings: ["settings"] as const,
   commands: ["commands"] as const,

@@ -21,7 +21,7 @@ SPEC_ROUTES = {  # spec section 5; Telegram pairing came with M6 part 2a under /
     ("post", "/api/opportunities/{opportunity_id}/{action}"),
     ("get", "/api/emails"), ("get", "/api/emails/{message_id}"),
     ("get", "/api/emails/junk"), ("post", "/api/emails/archive"),
-    ("get", "/api/reports/spend"), ("get", "/api/reports/digests"), ("get", "/api/reports/items"),
+    ("get", "/api/reports/spend"), ("get", "/api/reports/briefings"), ("get", "/api/reports/items"),
     ("get", "/api/search"), ("get", "/api/settings"), ("post", "/api/settings/rescore"),
     ("get", "/api/events"), ("post", "/api/pair"),
     ("get", "/api/devices"), ("delete", "/api/devices/{device_id}"),

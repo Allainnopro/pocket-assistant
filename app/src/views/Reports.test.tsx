@@ -1,5 +1,7 @@
 import { screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { expect, test } from "vitest"
+import { briefing } from "@/test/fixtures"
 import { engine, renderApp } from "@/test/renderApp"
 
 const SPEND = {
@@ -17,10 +19,10 @@ const ITEMS = {
   ],
 }
 
-function render(digests: unknown[] = []) {
+function render(briefings: unknown[] = []) {
   return renderApp("/reports", engine({
     "/api/reports/spend": SPEND,
-    "/api/reports/digests": { digests },
+    "/api/reports/briefings": { briefings },
     "/api/reports/items": ITEMS,
     "/api/opportunities": { tab_total: 0, total: 0, items: [] },
     "/api/emails": { items: [], truncated: false },
@@ -34,17 +36,30 @@ test("the month's spend reads against the cap", async () => {
   expect(screen.getByText("4,000 tokens in · 600 out")).toBeInTheDocument()
 })
 
-test("no digests shows the empty line", async () => {
+test("no briefings shows the empty line", async () => {
   render()
-  expect(await screen.findByText("No digests yet. They start with Telegram.")).toBeInTheDocument()
+  expect(await screen.findByText("No briefings yet. The first one comes at 07:30.")).toBeInTheDocument()
 })
 
-test("past digests list their date, items and whether they were sent", async () => {
-  render([{ digest_date: "2026-11-16", created_at: "2026-11-16 01:00:00", sent_at: null, send_error: "chat not found", item_count: 4 }])
-  const digest = await screen.findByText("2026-11-16")
-  const item = digest.closest("[data-digest]") as HTMLElement
-  expect(within(item).getByText("4 items")).toBeInTheDocument()
-  expect(within(item).getByText("Not sent: chat not found")).toBeInTheDocument()
+test("a past briefing's row says when and how it went, and opens to its words and items", async () => {
+  render([briefing({ kind: "evening", created_at: "2026-11-15T17:30:00+00:00", sent_at: null, reason: "the AI budget for today is used up",
+                     opening: "Old words." })]) // 00:30 on Monday in HCMC
+  const row = (await screen.findByText("Evening wrap-up · 00:30")).closest("summary") as HTMLElement
+  expect(within(row).getByText("Mon 16 Nov")).toBeVisible()
+  expect(within(row).getByText("Not sent yet")).toBeVisible()
+  expect(within(row).getByText("Template: the AI budget for today is used up")).toBeVisible()
+  const words = screen.getByText("Old words.")
+  expect(words).not.toBeVisible()
+  await userEvent.click(row)
+  expect(words).toBeVisible()
+  expect(screen.getByRole("link", { name: "HCMC AI Hackathon 2026" })).toHaveAttribute("href", "/opportunities?tab=all&id=12")
+  expect(screen.getByText("Confirm your seat")).toBeVisible()
+})
+
+test("a delivered briefing with AI words says Sent and gives no reason", async () => {
+  render([briefing()])
+  expect(await screen.findByText("Sent")).toBeInTheDocument()
+  expect(screen.queryByText(/Template:/)).toBeNull()
 })
 
 test("items per week list each week's kinds and sources", async () => {

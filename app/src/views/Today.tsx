@@ -3,7 +3,9 @@ import { Link, useNavigate } from "react-router"
 import { useAuth } from "@/api/auth"
 import { unwrap } from "@/api/client"
 import { keys } from "@/api/keys"
+import type { components } from "@/api/schema"
 import { useAct } from "@/api/useAct"
+import { BriefingSections, TITLES } from "@/components/Briefing"
 import { Deadline } from "@/components/Deadline"
 import { EmptyState, LoadError } from "@/components/EmptyState"
 import { KindDot } from "@/components/KindDot"
@@ -25,6 +27,22 @@ const SHOW_DEADLINES = 6
 
 function CountUp({ value }: { value: number }) {
   return <>{useCountUp(value)}</>
+}
+
+function TodaysBriefing({ briefing }: { briefing: NonNullable<components["schemas"]["Today"]["briefing"]> }) {
+  const n = briefing.sections.flatMap((s) => s.items).filter((item) => item.kind !== "line").length
+  return (
+    <section className="arrive flex flex-col gap-1.5 rounded-xl border border-line bg-panel px-4 py-3" style={step(1)}>
+      <h2 className="text-[11px] font-semibold tracking-wider text-mist-2 uppercase">{`${TITLES[briefing.kind]} · ${clock(briefing.created_at)}`}</h2>
+      <p className="text-sm break-words text-mist">{briefing.opening ?? briefing.counts}</p>
+      <details>
+        <summary className="lamp-focus w-fit cursor-pointer rounded text-xs text-mist-2 hover:text-mist">
+          {n === 0 ? "Show the details" : n === 1 ? "Show the item" : `Show the ${n} items`}
+        </summary>
+        <BriefingSections briefing={briefing} />
+      </details>
+    </section>
+  )
 }
 
 function summary(n: number): string {
@@ -49,6 +67,8 @@ export function Today() {
         <h1 className="arrive font-serif text-3xl font-normal text-mist" style={step(0)}>{greeting(now)}</h1>
         <p className="arrive text-sm text-mist-2" style={step(0)}>{summary(waiting)}</p>
       </header>
+
+      {data.briefing && <TodaysBriefing briefing={data.briefing} />}
 
       <div className="grid grid-cols-4 gap-3">
         {CARDS.map(({ key, label, to }, i) => (

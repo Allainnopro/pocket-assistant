@@ -10,6 +10,7 @@ from api_helpers import PASSWORD, Api, api, api_at, bearer  # noqa: F401
 from test_api_opportunities import seed
 from test_engine_jobs import drain
 
+from assistant import briefing
 from assistant.engine.events import RANKING_CHANGED
 
 
@@ -42,7 +43,8 @@ def test_today_brings_everything_the_first_screen_needs(api):
     call(api, "2026-11-03", 0.25)
     call(api, "2026-11-01", 0.5)
     today = api.get("/api/today")
-    assert set(today) == {"counts", "top_picks", "needs_action", "upcoming_deadlines", "spend", "status"}
+    assert set(today) == {"counts", "top_picks", "needs_action", "upcoming_deadlines", "spend", "status", "briefing"}
+    assert today["briefing"] is None
     assert [p["title"] for p in today["top_picks"]] == [f"Pick {n}" for n in range(5)]
     assert today["counts"]["starred"] == 1 and today["counts"]["applied"] == 1
     assert [d["title"] for d in today["upcoming_deadlines"]] == ["Due soon"]
@@ -87,12 +89,32 @@ def test_spend_report_groups_calls_by_hcmc_day(api):
     assert api.client.get("/api/reports/spend", params={"days": 0}, headers=bearer(PASSWORD)).status_code == 422
 
 
-def test_digests_report_is_empty_until_there_are_digests(api):
-    assert api.get("/api/reports/digests") == {"digests": []}
-    api.store.conn.execute("INSERT INTO digests (digest_date, text, html, item_ids) VALUES ('2026-11-02', 't', 'h', '[1, 2]')")
+def saved(api, kind, created_at, reason=None):
+    briefing.save(api.store, briefing.Briefing(
+        kind=kind, period=created_at[:10], created_at=created_at, counts="1 new pick",
+        opening=None if reason else "Start here.", reason=reason, sections=[]))
+
+
+def test_today_has_the_latest_briefing_of_the_hcmc_day(api_at):
+    api = api_at(datetime(2026, 11, 3, 15, 0, tzinfo=timezone.utc))  # 22:00 on the 3rd in HCMC
+    saved(api, "morning", "2026-11-03T00:30:00+00:00")  # 07:30
+    saved(api, "evening", "2026-11-03T14:30:00+00:00")  # 21:30
+    assert api.get("/api/today")["briefing"]["kind"] == "evening"
+    api.clock.now = datetime(2026, 11, 3, 17, 30, tzinfo=timezone.utc)  # 00:30 on the 4th
+    assert api.get("/api/today")["briefing"] is None
+
+
+def test_briefings_report_lists_them_newest_first(api):
+    assert api.get("/api/reports/briefings") == {"briefings": []}
+    saved(api, "morning", "2026-11-02T00:30:00+00:00")
+    saved(api, "evening", "2026-11-02T14:30:00+00:00", reason="the AI budget for today is used up")
+    api.store.conn.execute("INSERT INTO reports_sent (kind, period, sent_at) "
+                           "VALUES ('morning', '2026-11-02', '2026-11-02T00:30:05+00:00')")
     api.store.conn.commit()
-    [digest] = api.get("/api/reports/digests")["digests"]
-    assert digest["digest_date"] == "2026-11-02" and digest["item_count"] == 2 and digest["sent_at"] is None
+    evening, morning = api.get("/api/reports/briefings")["briefings"]
+    assert (evening["kind"], morning["kind"]) == ("evening", "morning")
+    assert (evening["sent_at"], morning["sent_at"]) == (None, "2026-11-02T00:30:05+00:00")
+    assert (evening["reason"], morning["reason"]) == ("the AI budget for today is used up", None)
 
 
 def test_items_report_counts_by_kind_and_source_per_week(api):

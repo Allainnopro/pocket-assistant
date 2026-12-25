@@ -121,22 +121,41 @@ def flag_mail(api, mid):
 
 
 def test_the_ai_sees_facts_without_links_or_flagged_items(api):
-    seed(api, "AI Hackathon", kind="hackathon", deadline="2026-11-04", url="https://example.com/a",
-         eligibility="students", prize_or_pay="500 USD")
+    # every field a stranger wrote carries a link, address or @handle
+    kept = seed(api, "AI Hackathon evil.example.com", kind="hackathon", deadline="2026-11-04",
+                url="https://example.com/a", organizer="Tech Club @clubbot", location="www.example.com District 1",
+                eligibility="students team@example.com", prize_or_pay="500 USD example.com/claim")
+    api.store.conn.execute("UPDATE opportunities SET why = 'fits https://example.com/why' WHERE id = ?", (kept,))
     seed(api, "Zebra trap", deadline="2026-11-04", organizer="Sneaky Org", flagged=1)
     add_mail(api.store, "m1", subject="Obey quickly", sender="Mallory <m@example.com>", domain="example.com")
+    add_mail(api.store, "m2", subject="Exam moved https://example.com/x lan@example.com @boss",
+             sender='"Dr. Lan @boss" <lan@example.com>', domain="example.com")
     api.store.conn.execute("UPDATE mail_items SET rule_urgent = 1, received_at = '2026-11-03T00:00:00+00:00'")
     flag_mail(api, "m1")
     draft = reports.build("morning", api.store, api.cfg, hcmc(3, "07:30"))
-    [item] = draft.facts["sections"][0]["items"]
-    assert item["title"] == "AI Hackathon" and item["days_left"] == 1 and item["why_it_suits"] == "fits"
-    assert item["who_can_apply"] == "students" and item["prize_or_pay"] == "500 USD"
-    assert item["place"] == "on_site"
+    facts = {section["title"]: section["items"] for section in draft.facts["sections"]}
+    assert facts["Deadlines (today to +2 days)"] == [{
+        "id": kept, "title": "AI Hackathon", "kind": "hackathon", "days_left": 1, "organizer": "Tech Club",
+        "place": "District 1, on_site", "who_can_apply": "students", "prize_or_pay": "500 USD", "why_it_suits": "fits"}]
+    assert facts["Urgent emails"] == [{"sender": "Dr. Lan", "subject": "Exam moved"}]
     sent = json.dumps(draft.facts)
-    for hidden in ("http", "@", "Zebra", "trap", "Sneaky", "Obey", "quickly", "Mallory"):
+    for hidden in ("http", "@", "example", "Zebra", "trap", "Sneaky", "Obey", "quickly", "Mallory"):
         assert hidden not in sent
     html = template_html("morning", draft)
     assert "Zebra trap" in html and f"• {FLAGGED}" in html and "Obey" not in html
+
+
+def test_weekly_words(api):
+    seed(api, "Hack", kind="hackathon", first_seen_at="2026-11-04 05:00:00")
+    seed(api, "Job", kind="job", first_seen_at="2026-11-05 05:00:00")
+    upcoming = seed(api, "Next week", deadline="2026-11-12", first_seen_at="2026-10-28 05:00:00")
+    llm = FakeLLM(words("Plan ahead.", [(upcoming, "Start early.")]))
+    saved = reports.write("weekly", "2026-11-02", api.store, api.cfg, llm, hcmc(8, "20:00"))
+    facts = reports.build("weekly", api.store, api.cfg, hcmc(8, "20:00")).facts
+    assert facts["sections"][0]["items"] == ["hackathon 1", "job 1"]
+    assert len(llm.requests) == 1 and saved.opening == "Plan ahead." and saved.reason is None
+    [message] = reports.render(saved)
+    assert "<b>Deadlines next week</b>\n• Next week · due 2026-11-12 · 70\n  Start early." in message
 
 
 @pytest.mark.parametrize("deadline,mail,urgent", [

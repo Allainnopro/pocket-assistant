@@ -102,6 +102,16 @@ def test_today_has_the_latest_briefing_of_the_hcmc_day(api_at):
     assert api.get("/api/today")["briefing"]["kind"] == "evening"
     api.clock.now = datetime(2026, 11, 3, 17, 30, tzinfo=timezone.utc)  # 00:30 on the 4th
     assert api.get("/api/today")["briefing"] is None
+    saved(api, "weekly", "2026-11-03T17:05:00+00:00")  # 00:05 on the 4th, still the 3rd in UTC
+    assert api.get("/api/today")["briefing"]["kind"] == "weekly"
+
+
+def test_briefings_report_stops_at_the_latest_15(api):
+    made = [f"2026-10-{day:02}T00:30:00+00:00" for day in range(1, 17)]
+    for created_at in made:
+        saved(api, "morning", created_at)
+    listed = [b["created_at"] for b in api.get("/api/reports/briefings")["briefings"]]
+    assert listed == made[:0:-1]
 
 
 def test_briefings_report_lists_them_newest_first(api):

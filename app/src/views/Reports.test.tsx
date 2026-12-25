@@ -48,6 +48,8 @@ test("a past briefing's row says when and how it went, and opens to its words an
   expect(within(row).getByText("Mon 16 Nov")).toBeVisible()
   expect(within(row).getByText("Not sent yet")).toBeVisible()
   expect(within(row).getByText("Template: the AI budget for today is used up")).toBeVisible()
+  // read aloud or copied, the parts must not run together
+  expect(row.textContent).toBe("Mon 16 Nov Evening wrap-up · 00:30 Not sent yet Template: the AI budget for today is used up")
   const words = screen.getByText("Old words.")
   expect(words).not.toBeVisible()
   await userEvent.click(row)

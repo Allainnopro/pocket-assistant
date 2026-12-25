@@ -28,6 +28,7 @@ router = APIRouter()
 UPCOMING_DAYS = 7      # today and the next 6
 NEEDS_ACTION_DAYS = 7
 TOP_PICKS = 5
+BRIEFINGS_LISTED = 15  # a week: two a day and the weekly one
 
 
 def local_day(utc: str) -> date:
@@ -144,7 +145,7 @@ class BriefingReport(BaseModel):
 
 @router.get("/api/reports/briefings")
 def briefings_report(_: Authorized, db: Db) -> BriefingReport:
-    return BriefingReport(briefings=find(db))
+    return BriefingReport(briefings=find(db)[:BRIEFINGS_LISTED])
 
 
 class Week(BaseModel):

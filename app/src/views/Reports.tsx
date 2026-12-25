@@ -90,10 +90,10 @@ export function Reports() {
         {briefings.data?.briefings.map((b) => (
           <details key={`${b.kind} ${b.period}`} className="border-t border-line pt-1.5 text-sm">
             <summary className="lamp-focus cursor-pointer rounded">
-              <span className="text-mist tabular-nums">{dateLabel(hcmcDate(new Date(b.created_at)))}</span>
-              <span className="ml-4 text-mist tabular-nums">{`${TITLES[b.kind]} · ${clock(b.created_at)}`}</span>
+              <span className="text-mist tabular-nums">{dateLabel(hcmcDate(new Date(b.created_at)))}</span>{" "}
+              <span className="ml-4 text-mist tabular-nums">{`${TITLES[b.kind]} · ${clock(b.created_at)}`}</span>{" "}
               <span className="ml-4 text-mist-2">{b.sent_at ? "Sent" : "Not sent yet"}</span>
-              {b.reason && <span className="ml-4 text-xs text-mist-2">{`Template: ${b.reason}`}</span>}
+              {b.reason && <>{" "}<span className="ml-4 text-xs text-mist-2">{`Template: ${b.reason}`}</span></>}
             </summary>
             <BriefingBody briefing={b} />
           </details>

@@ -325,6 +325,7 @@ def test_only_a_wrong_password_reads_as_a_wrong_password(cfg, fake, answer, rais
     ("UID FETCH", ("1 2", "(X-GM-MSGID)")),
     ("UID FETCH", ("1", "(X-GM-MSGID)", "BODY[]")),
     ("UID FETCH", ("1\0", "(X-GM-MSGID)")),
+    ("UID SEARCH", (b"ALL\r\nX1 UID STORE 1:* +FLAGS (\\Deleted)\r\nX2 EXPUNGE",)),
 ])
 def test_the_gate_refuses_line_breaks_and_odd_fetch_shapes(cfg, fake, command, args):
     box = open_mailbox(cfg)
@@ -332,6 +333,29 @@ def test_the_gate_refuses_line_breaks_and_odd_fetch_shapes(cfg, fake, command, a
     with pytest.raises(PermissionError):
         box._send(command, *args)
     assert len(fake.commands) == sent
+
+
+@pytest.mark.parametrize("opener", [open_mailbox, open_label_writer])
+@pytest.mark.parametrize("tail", [b"", b"\r\nX1 EXPUNGE"])
+@pytest.mark.parametrize("command, before, value, after", [
+    ("LOGIN", (), b"me@gmail.com", ("password",)),
+    ("LIST", (), b'""', ()),
+    ("EXAMINE", (), b"INBOX", ()),
+    ("SELECT", (), b"INBOX", ()),
+    ("UID SEARCH", ("UID",), b"1:*", ()),
+    ("UID FETCH", (), b"5", ("(X-GM-MSGID)",)),
+    ("UID FETCH", ("5",), b"(X-GM-MSGID)", ()),
+    ("UID STORE", (), b"5", ("+X-GM-LABELS", '("Jarvis/Study")')),
+    ("UID STORE", ("5", "+X-GM-LABELS"), b'("Jarvis/Study")', ()),
+])
+def test_the_gate_takes_only_text(cfg, fake, opener, tail, command, before, value, after):
+    fake.may_write = True  # so a SELECT that got through would reach the server, not fail in the fake
+    with opener(cfg) as box:
+        for kind in (bytes, bytearray):  # imaplib sends these as they are: str() would hide a line break
+            sent = list(fake.commands)
+            with pytest.raises(PermissionError):
+                box._send(command, *before, kind(value + tail), *after)
+            assert fake.commands == sent
 
 
 def test_a_label_that_looks_like_a_fetch_field_keeps_its_mail(cfg, fake):

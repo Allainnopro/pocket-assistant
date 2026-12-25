@@ -277,8 +277,9 @@ class Mailbox:
         """The one gate to the server: anything but this connection's commands stops here."""
         if command not in self.allowed:
             raise PermissionError(f"{command} isn't allowed on this connection")
-        if any(ch in str(arg) for arg in args for ch in "\r\n\0"):  # a line break would start a second command
-            raise PermissionError(f"{command} can't carry a line break")
+        # A line break would start a second command. Bytes are refused outright: str() of them hides one.
+        if any(not isinstance(arg, str) or any(ch in arg for ch in "\r\n\0") for arg in args):
+            raise PermissionError(f"{command} takes only text without line breaks")
         if command == "UID FETCH" and (len(args) != 2 or not re.fullmatch(r"[0-9,:*]+", args[0])
                                        or not ALLOWED_FETCH_ITEMS.issuperset(args[1].strip("()").split())):
             raise PermissionError("That fetch isn't allowed: it could change the mailbox")

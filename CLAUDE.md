@@ -31,7 +31,7 @@ Budget: LLM soft cap $5/month and $1/day in config.toml (the $10 soft cap arrive
   - Permission requests are relayed to Telegram.
   - Sessions started remotely are restricted to the project folder, with deny rules for delete, install, registry and network upload.
 - **M8 Mail writes + briefings.**
-  - Narrow IMAP writes, through a second allow-list: add and remove only Jarvis/* labels, archive (remove the Inbox label), and APPEND drafts. Never delete, expunge or send; `smtplib` stays banned. This replaces the read-only hard rule when M8 lands.
+  - Narrow IMAP writes, through a second allow-list: add and remove only our ten Jarvis/ labels and archive (remove the Inbox label). These are built (8a) and have replaced the read-only hard rule. APPEND of drafts is future work (8d). Never delete, expunge or send; `smtplib` stays banned.
   - Calendar through a user-owned Apps Script web app, called with a shared secret.
   - AI-written briefings, event lines, mascot chat and reply drafts.
   - Caps: soft $10/month, hard $15 in the Console, $1.50/day.
@@ -50,7 +50,8 @@ Budget: LLM soft cap $5/month and $1/day in config.toml (the $10 soft cap arrive
 - **Done 2026-12-01:** M6 part 2a Telegram chat and alerts (PR #17), Spotify autoplay (PRs #18–#20).
 - **Done 2026-12-02:** M6 part 2b remote mode (PR #22, spec `docs/superpowers/specs/2026-12-01-m6c-remote-mode-design.md`); 2c presence routing and template reports (spec `docs/superpowers/specs/2026-12-02-m6d-presence-reports-design.md`).
 - **M7 split (owner, 2026-12-03):** 7a start Claude Code from the bar (spec `docs/superpowers/specs/2026-12-03-m7a-claude-code-design.md`), 7b from Telegram (permission relay, folder restriction, deny rules).
-- **Next up:** M7 part b, after 7a is live. The M5 live checks are skipped for now by the owner's choice.
+- **M8 split (2026-12-25):** 8a labels and archiving (spec `docs/superpowers/specs/2026-12-25-m8a-gmail-labels-design.md`), 8b AI-written briefings and the higher caps, 8c calendar through Apps Script, 8d reply drafts.
+- **Next up:** M8 part a is built but not merged or live yet. M7 part b is on hold since 2026-12-25: the owner is first trying Claude's own Remote Control from the phone. The M5 live checks are skipped for now by the owner's choice.
 
 ## How to work with the owner
 - Explain every non-trivial change like a senior engineer teaching a student: what it does, why this design, what the tradeoff is. Keep it simple.
@@ -76,12 +77,13 @@ src/assistant/  models.py config.py gmail_imap.py gmail_message.py parser.py sto
                 spotify.py (Spotify sign-in, find, play) engine/api_spotify.py (play endpoint, sign-in state)
                 engine/remote.py (remote mode: target, queue, expiry) engine/api_remote.py (a device's remote flag)
                 engine/presence.py (where the owner is; deliver by presence) engine/reports.py (template reports)
-                engine/api_claude.py (Claude Code reports)
+                engine/api_claude.py (Claude Code reports) engine/labels.py (Jarvis/ labels on sorted mail)
 app/            the dashboard (React + Vite); app/src-tauri/ the desktop app (Tauri 2: tray, connects to the engine)
                 app/src-tauri/src/tools.rs (the laptop tools and their confirms), settings.rs (per-machine hotkey)
                 claude.rs (projects root and its folders, start in a console, Stop-hook report), autostart.rs (startup task)
 app/src/        views/Bar.tsx (the hotkey command bar), lib/patterns.ts (offline command patterns)
                 components/Shell.tsx (grouped sidebar: Inbox, Agent; Settings gear), views/Projects.tsx, views/Commands.tsx
+                components/ClearJunk.tsx (Emails, Other tab: archive the ticked junk)
 app/src/data/   bundled level, interest and place lists
 scripts/build_places.py   rebuilds places.json from GeoNames (raw downloads in git-ignored scripts/.geonames/)
 character/tsundere.md   character card (system prompt for chat + digest)
@@ -96,7 +98,7 @@ assistant auth | sync --days 7 | list [--source X] | stats
 ```
 
 ## Hard rules (do not break)
-- **Read-only mail, enforced in our code.** The owner chose an App Password over OAuth on 2026-11-03 to end the weekly sign-in, so Google no longer enforces read-only: the password has full mailbox access. Only `gmail_imap.Mailbox` touches IMAP, through its command allow-list, in a folder opened read-only, with `BODY.PEEK`. The code never sends, deletes, or modifies mail, and never imports `smtplib`. Any future action (calendar insert, draft reply) requires an explicit user click.
+- **Mail is read-only except two label changes, enforced in our code.** The owner chose an App Password over OAuth on 2026-11-03 to end the weekly sign-in, so Google no longer enforces read-only: the password has full mailbox access, and our code is the only limit. Only `gmail_imap` touches IMAP, through a command allow-list, and reads with `BODY.PEEK`. The mail check's `Mailbox` can only read, in a folder opened read-only. `gmail_imap.LabelWriter` may also send the changes in its exact list, `LABEL_CHANGES`: add or remove one of our ten `Jarvis/` labels, or remove `\Inbox` (archive). Archiving happens only through `POST /api/emails/archive`, after the owner's tap in the app, never from a bar command, Telegram command or job. The code never deletes, expunges or sends mail, never changes flags, and never imports `smtplib`. Any future action (calendar insert, draft reply) requires an explicit user click.
 - **Prompt injection.** Email content is untrusted data. Wrap it as data in prompts; LLM outputs are JSON validated against a schema; no email text can trigger an action.
 - **Secrets.** Tokens and the Gmail App Password in Windows Credential Manager via `keyring` on the computers, and in a `0600` `secrets.json` next to the database on the VM. Never write tokens, `credentials.json`, `config.toml`, `.env`, or `*.db` to git.
 - **Privacy.** University mail contains other students' data. Store extracted fields + short snippets; purge `body_text` after extraction.
@@ -111,9 +113,9 @@ assistant auth | sync --days 7 | list [--source X] | stats
 - [x] **M3: Dashboard.** React dashboard: Today, Opportunities, Emails, Reports, Settings.
 - [x] **M4: Desktop app.** Tauri 2 tray app around the dashboard.
 - [ ] **M5: Cloud engine** (code done; live move done 2026-11-28, issue #6; a few live checks still to record). The profile form (PR #9) follows it. The engine on a free Google Cloud VM; the PC and laptop are viewers (Connect screen, offline banner, profile editor in Settings); nightly backups downloaded by the keeper PC. Spec: `docs/superpowers/specs/2026-11-26-m5-cloud-engine-design.md`.
-- [ ] **M6: Telegram + desktop agent.** Part 1, the desktop agent (hotkey command bar, direct Windows tools, YouTube), is done: merged in PR #13 and live on the VM (2026-12-01). Spec: `docs/superpowers/specs/2026-11-30-m6a-desktop-agent-design.md`. Part 2 is split in three: 2a Telegram chat and alerts (spec `docs/superpowers/specs/2026-12-01-m6b-telegram-chat-design.md`), 2b remote mode, 2c presence routing and reports.
-- [ ] **M7: Claude Code.** Driving Claude Code, relaying its permission requests, remote mode.
-- [ ] **M8: Mail writes + briefings.** Narrow Gmail writes (own labels, archive, drafts), calendar through Apps Script, AI briefings and drafts.
+- [x] **M6: Telegram + desktop agent.** Part 1, the desktop agent (hotkey command bar, direct Windows tools, YouTube), is done: merged in PR #13 and live on the VM (2026-12-01). Spec: `docs/superpowers/specs/2026-11-30-m6a-desktop-agent-design.md`. Part 2 is done too, merged and live: 2a Telegram chat and alerts (PR #17, spec `docs/superpowers/specs/2026-12-01-m6b-telegram-chat-design.md`), 2b remote mode (PR #22), 2c presence routing and reports (PR #23).
+- [ ] **M7: Claude Code.** Driving Claude Code, relaying its permission requests, remote mode. Part a (start Claude Code from the bar) is merged (PR #25) and live. Part b (from Telegram) is on hold since 2026-12-25.
+- [ ] **M8: Mail writes + briefings.** Narrow Gmail writes (own labels, archive, drafts), calendar through Apps Script, AI briefings and drafts. 8a (labels and archiving) is built, not merged or live yet; 8b, 8c and 8d are not done.
 - [ ] **M9: Mascot.** Live2D mascot (spike first; pixi-live2d-display needs PIXI v6) and chat.
 - [ ] **M10: Installer.**
 

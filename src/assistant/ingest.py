@@ -1,6 +1,6 @@
 """Gmail message ids -> stored mail. Shared by `assistant sync` and the engine's mail check.
 
-Read-only like the rest: it only lists and fetches. Logs name a message by its
+Read-only: it only lists and fetches. Logs name a message by its
 id and a reason, never its subject, sender or body.
 """
 

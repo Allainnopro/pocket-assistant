@@ -10,7 +10,7 @@ university Outlook) into a local SQLite database, tagged by source.
 src/assistant/
   models.py        MailItem: the one shape every layer speaks
   config.py        loads config.toml
-  gmail_imap.py    IMAP + App Password: Mailbox can only read. Password in Windows Credential Manager
+  gmail_imap.py    IMAP + App Password: Mailbox can only read, LabelWriter can also label and archive. Password in Windows Credential Manager
   gmail_message.py one raw email -> the shape parser.py reads
   parser.py        raw Gmail JSON -> MailItem (MIME walk, HTML->text, source tagging)
   store.py         SQLite, dedupe on Gmail message id
@@ -40,9 +40,11 @@ copy config.example.toml config.toml   # then set your university address
    secrets.json), only if Gmail accepts it, so a typo never replaces one that works.
 
 The password opens your whole mailbox: Google doesn't limit it to reading. Only this project's
-code keeps it read-only (`gmail_imap.Mailbox`). Gmail's certificate is checked on every
-connection; if it doesn't check out (a network intercepting connections), the password isn't
-sent and you're told to try another network.
+code limits it. It reads mail (`gmail_imap.Mailbox`) and makes two kinds of change
+(`gmail_imap.LabelWriter`): it adds and removes its own ten `Jarvis/` labels, and it archives
+junk after you press Archive in the app. It never deletes or sends mail. Gmail's certificate is
+checked on every connection; if it doesn't check out (a network intercepting connections), the
+password isn't sent and you're told to try another network.
 
 **To end it:** delete it at <https://myaccount.google.com/apppasswords>, which works at once.
 Changing your Google password also ends it. Either way, create a new one and run

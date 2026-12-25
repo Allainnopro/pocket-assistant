@@ -6,7 +6,7 @@ promises UIDs only keep rising for as long as UIDVALIDITY stays the same; if it
 changes, the numbers mean nothing any more, and the check searches the days since
 the last good check instead. Ids are stable either way, so nothing is fetched twice.
 
-Read-only, like everything else: gmail_imap.Mailbox can only read.
+Read-only: it uses gmail_imap.Mailbox, which can only read.
 """
 
 from __future__ import annotations

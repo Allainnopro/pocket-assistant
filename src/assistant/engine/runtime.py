@@ -6,6 +6,7 @@
 | check_mail    | 2 min   | asks Gmail for new mail; new mail starts extract at once |
 | extract       | 1 min   | runs the queue through Haiku, 4 emails at a time          |
 | backup        | 1 hour  | after 03:00 HCMC: one gzipped copy a day, newest 7 kept   |
+| labels        | 5 min   | writes each sorted email's Jarvis/ label in Gmail         |
 | profile_watch | 30 s    | profile.toml saved: re-ranks everything                   |
 
 The order above is also the catch-up order after the laptop wakes. One engine
@@ -26,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import Config
+from ..gmail_imap import LabelWriter
 from ..ingest import query_exclusions
 from ..llm import LLM
 from ..pipeline import utc_now
@@ -35,6 +37,7 @@ from .api_deps import ApiContext
 from .backup import BackupJob, backup_folder
 from .events import EventBus
 from .jobs import CheckMailJob, ExtractJob, ProfileHolder, ProfileWatchJob, SweepJob
+from .labels import LABEL_EVERY, LabelJob
 from .lock import EngineLock, lock_path
 from .logs import setup_logging, stop_logging
 from .scheduler import Scheduler
@@ -55,7 +58,8 @@ class Engine:
     Setting `stop` (Ctrl+C) lets the running job finish and starts nothing new."""
 
     def __init__(self, cfg: Config, *, clock: Callable[[], datetime], gmail: Callable[[], Any], llm: LLM | None,
-                 bus: EventBus, log: logging.Logger, stop: threading.Event | None = None,
+                 label_writer: Callable[[], LabelWriter], bus: EventBus, log: logging.Logger,
+                 stop: threading.Event | None = None,
                  gmail_token: Callable[[], bytes | None] = lambda: None, dev: bool = False) -> None:
         self.cfg, self.bus, self.log = cfg, bus, log
         self.stop = stop or threading.Event()
@@ -92,6 +96,7 @@ class Engine:
                 ("telegram_alerts", ALERT_EVERY, AlertJob(self.store, cfg, bus, say)),
                 ("remote_expiry", EXPIRE_EVERY, lambda now: expire(self.store, now)),
                 ("reports", REPORT_EVERY, ReportsJob(self.store, cfg, bus)),
+                ("labels", LABEL_EVERY, LabelJob(self.store, label_writer, say)),
             ]
         jobs.append(("profile_watch", PROFILE_EVERY, ProfileWatchJob(self.store, cfg, self.holder, bus, say)))
         for name, every, job in jobs:
@@ -196,7 +201,7 @@ def run_engine(cfg: Config, dev: bool = False) -> None:
             try:
                 engine = Engine(cfg, clock=utc_now, gmail=lambda: gmail_imap.open_mailbox(cfg), llm=llm,
                                 bus=EventBus(), log=log, stop=stop, gmail_token=gmail_imap.token_fingerprint,
-                                dev=dev)
+                                label_writer=lambda: gmail_imap.open_label_writer(cfg), dev=dev)
             except BaseException as exc:  # a broken profile.toml, a locked database...
                 failed.append(exc)
                 ready.set()
@@ -219,7 +224,9 @@ def run_engine(cfg: Config, dev: bool = False) -> None:
             if not failed:
                 password = secrets.token_urlsafe(32)  # new at each launch
                 ctx = ApiContext(cfg=cfg, holder=made[0].holder, bus=made[0].bus, launch_password=password,
-                                 stop=stop, dev=dev, llm=llm, spotify=None if dev else _spotify(cfg))
+                                 stop=stop, dev=dev, llm=llm, spotify=None if dev else _spotify(cfg),
+                                 gmail=None if dev else lambda: gmail_imap.open_mailbox(cfg),
+                                 label_writer=None if dev else lambda: gmail_imap.open_label_writer(cfg))
                 server = ApiServer(create_app(ctx), cfg.api.port)
                 port = server.start()
                 if not dev:  # --dev runs on a restored backup: it must not answer the real chat

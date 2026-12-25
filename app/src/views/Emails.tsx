@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router"
 import { useAuth } from "@/api/auth"
 import { unwrap } from "@/api/client"
 import { keys } from "@/api/keys"
+import { ClearJunk } from "@/components/ClearJunk"
 import { EmailBadges } from "@/components/EmailBadges"
 import { EmptyState, LoadError } from "@/components/EmptyState"
 import { KindDot } from "@/components/KindDot"
@@ -69,10 +70,13 @@ export function Emails() {
               </button>
             ))}
           </div>
-          <select aria-label="Days" value={days} onChange={(e) => update({ days: e.target.value === "7" ? null : e.target.value })}
-                  className="lamp-focus mb-1.5 rounded-full border border-line bg-ink px-2.5 py-1 text-xs text-mist">
-            {[7, 14, 30].map((n) => <option key={n} value={n}>Last {n} days</option>)}
-          </select>
+          <div className="mb-1.5 flex items-center gap-2">
+            {section === "other" && <ClearJunk />}
+            <select aria-label="Days" value={days} onChange={(e) => update({ days: e.target.value === "7" ? null : e.target.value })}
+                    className="lamp-focus rounded-full border border-line bg-ink px-2.5 py-1 text-xs text-mist">
+              {[7, 14, 30].map((n) => <option key={n} value={n}>Last {n} days</option>)}
+            </select>
+          </div>
         </div>
         {items.length > 0 && (
           <ul aria-label="Kinds" className="arrive flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-mist-2" style={step(1)}>

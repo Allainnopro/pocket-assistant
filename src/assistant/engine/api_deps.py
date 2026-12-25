@@ -49,6 +49,8 @@ class ApiContext:
     dev: bool = False
     llm: LLM | None = None  # None in dev mode: commands answer offline
     spotify: Spotify | None = None  # None without [spotify] client_id, or in dev mode
+    gmail: Callable | None = None  # opens the read-only mailbox; None in dev mode
+    label_writer: Callable | None = None  # opens the one that may archive; None in dev mode
     clock: Callable[[], datetime] = utc_now
 
 

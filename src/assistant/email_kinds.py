@@ -28,6 +28,13 @@ from .textnorm import fold
 KINDS = ("study", "uni_admin", "hackathon", "jobs", "scholarship", "news_events",
          "uni_mass", "social", "promo", "accounts", "unsorted")
 GREY = frozenset({"uni_mass", "social", "promo", "accounts"})  # these leave Important
+# The label Gmail shows for each kind ("unsorted" has none). These names are also all that gmail_imap may write.
+GMAIL_LABELS = {
+    "study": "Jarvis/Study", "uni_admin": "Jarvis/Uni admin", "hackathon": "Jarvis/Hackathons",
+    "jobs": "Jarvis/Jobs", "scholarship": "Jarvis/Scholarships", "news_events": "Jarvis/Uni news",
+    "uni_mass": "Jarvis/Uni mass mail", "social": "Jarvis/Social", "promo": "Jarvis/Promos",
+    "accounts": "Jarvis/Accounts",
+}
 RULES_VERSION = 2
 
 

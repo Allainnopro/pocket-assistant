@@ -1,14 +1,18 @@
-"""Gmail over IMAP, read-only. The only code that touches the mailbox.
+"""Gmail over IMAP. The only code that touches the mailbox.
 
 The owner chose an App Password over OAuth on 2026-11-03 to end the weekly sign-in.
 The cost: Google no longer enforces read-only, because the password has full mailbox
-access. So this module keeps that promise itself:
+access. So this module keeps the limits itself:
 
-- Every command goes through Mailbox._send, whose allow-list holds read commands only.
+- Every command goes through Mailbox._send. The mail check's Mailbox may only read.
+- LabelWriter, the one connection that may write, adds SELECT and a UID STORE of
+  X-GM-LABELS, and only the exact changes in LABEL_CHANGES: add or remove one of our
+  Jarvis/ labels, or remove \\Inbox (archive). Nothing deletes, sends, copies or
+  moves mail, or touches flags.
 - A UID FETCH may only ask for items that change nothing: BODY.PEEK, never BODY[] or
   RFC822, which mark an email as read.
-- All Mail is opened with EXAMINE (select(readonly=True)), so the server refuses
-  changes on this connection too.
+- Mailbox opens All Mail with EXAMINE (select(readonly=True)), so the server refuses
+  changes on that connection too. LabelWriter has to SELECT it.
 - The connection checks Gmail's certificate against Windows' own store, as llm.py's
   does. Python's imaplib checks nothing by default, which would hand the password,
   and with it the whole mailbox, to any machine that answered in Gmail's place.
@@ -35,12 +39,17 @@ import keyring
 import truststore
 
 from .config import Config
+from .email_kinds import GMAIL_LABELS
 from .errors import AssistantError, ConfigError, GmailAuthError, SecretError
 from .gmail_message import to_api_shape
 from .vault import KEYRING_SERVICE, SECRETS, load
 
 HOST, PORT, TIMEOUT_SECONDS = "imap.gmail.com", 993, 30
 ALLOWED_COMMANDS = frozenset({"LOGIN", "LIST", "EXAMINE", "UID SEARCH", "UID FETCH", "LOGOUT"})
+# Every label change that may reach Gmail, exactly as sent: the gate checks membership and parses nothing
+LABEL_CHANGES: frozenset[tuple[str, str]] = frozenset(
+    [(change, f'("{name}")') for change in ("+X-GM-LABELS", "-X-GM-LABELS") for name in GMAIL_LABELS.values()]
+    + [("-X-GM-LABELS", r"(\Inbox)")])
 BODY_ITEM = "BODY.PEEK[]<0.2000000>"  # the first 2 MB: text comes before attachments
 ALLOWED_FETCH_ITEMS = frozenset({"X-GM-MSGID", "X-GM-THRID", "X-GM-LABELS", "INTERNALDATE", BODY_ITEM})
 REFS_ITEMS = "(X-GM-MSGID X-GM-LABELS)"
@@ -102,6 +111,15 @@ def open_mailbox(cfg: Config, password: str | None = None) -> Mailbox:
     """Signs in and opens All Mail, read-only. Raises GmailAuthError when the address or
     password is missing or refused, OSError when Gmail can't be reached. `password`
     tests one before it is saved; by default the saved one is used."""
+    return _open(Mailbox, cfg, password)
+
+
+def open_label_writer(cfg: Config) -> LabelWriter:
+    """Like open_mailbox, but the connection may also change our labels and archive."""
+    return _open(LabelWriter, cfg)
+
+
+def _open(kind: type[Mailbox], cfg: Config, password: str | None = None):
     if not cfg.gmail_address:
         raise GmailAuthError('Set [gmail] address in config.toml, e.g. address = "you@gmail.com"')
     if password is None:
@@ -116,7 +134,7 @@ def open_mailbox(cfg: Config, password: str | None = None) -> Mailbox:
     except imaplib.IMAP4.error as exc:  # refused at the greeting, before any password was sent
         _raise_if_known(str(exc))
         raise ConnectionError("Gmail refused the connection for now") from None
-    box = Mailbox(conn, cfg.gmail_address)
+    box = kind(conn, cfg.gmail_address)
     try:
         box._sign_in(password)
         box._open_all_mail()
@@ -241,6 +259,9 @@ def _uid_set(uids: Iterable[int]) -> str:
 class Mailbox:
     """One signed-in connection, for one check. Use it from one thread."""
 
+    allowed = ALLOWED_COMMANDS
+    opens_with = "EXAMINE"
+
     def __init__(self, conn, address: str) -> None:
         self._conn, self.address = conn, address
         self._uidvalidity, self._uidnext = "", 1
@@ -253,18 +274,24 @@ class Mailbox:
         self.close()
 
     def _send(self, command: str, *args):
-        """The one gate to the server: anything but a read stops here."""
-        if command not in ALLOWED_COMMANDS:
-            raise PermissionError(f"{command} isn't allowed: the mailbox is read-only")
-        if any(ch in str(arg) for arg in args for ch in "\r\n\0"):  # a line break would start a second command
-            raise PermissionError(f"{command} can't carry a line break")
+        """The one gate to the server: anything but this connection's commands stops here."""
+        if command not in self.allowed:
+            raise PermissionError(f"{command} isn't allowed on this connection")
+        # A line break would start a second command. Bytes are refused outright: str() of them hides one.
+        if any(not isinstance(arg, str) or any(ch in arg for ch in "\r\n\0") for arg in args):
+            raise PermissionError(f"{command} takes only text without line breaks")
         if command == "UID FETCH" and (len(args) != 2 or not re.fullmatch(r"[0-9,:*]+", args[0])
                                        or not ALLOWED_FETCH_ITEMS.issuperset(args[1].strip("()").split())):
             raise PermissionError("That fetch isn't allowed: it could change the mailbox")
+        if command == "UID STORE" and (len(args) != 3 or not re.fullmatch(r"[0-9,]+", args[0])  # no ranges: 1:* is all
+                                       or args[1:] not in LABEL_CHANGES):
+            raise PermissionError("That change isn't allowed: only our labels and archiving")
         call = {"LOGIN": self._conn.login, "LIST": self._conn.list, "LOGOUT": self._conn.logout,
                 "EXAMINE": lambda folder: self._conn.select(folder, readonly=True),
+                "SELECT": lambda folder: self._conn.select(folder),
                 "UID SEARCH": lambda *a: self._conn.uid("SEARCH", *a),
-                "UID FETCH": lambda *a: self._conn.uid("FETCH", *a)}[command]
+                "UID FETCH": lambda *a: self._conn.uid("FETCH", *a),
+                "UID STORE": lambda *a: self._conn.uid("STORE", *a)}[command]
         try:
             kind, data = call(*args)
         except imaplib.IMAP4.error as exc:  # abort is a kind of error
@@ -295,7 +322,7 @@ class Mailbox:
         for line in self._send("LIST"):
             found = re.match(rb"\(([^)]*)\)\s+\S+\s+(.+)$", _meta_of(line) or b"")
             if found and rb"\All" in found.group(1).split():
-                self._send("EXAMINE", found.group(2).decode("ascii", "replace"))
+                self._send(self.opens_with, found.group(2).decode("ascii", "replace"))
                 self._uidvalidity = self._conn.response("UIDVALIDITY")[1][0].decode()
                 nxt = self._conn.response("UIDNEXT")[1][0]
                 self._uidnext = int(nxt) if nxt else 1
@@ -367,3 +394,23 @@ class Mailbox:
             self._send("LOGOUT")
         except (OSError, imaplib.IMAP4.error, GmailBusy):
             pass  # the connection is already gone
+
+
+class LabelWriter(Mailbox):
+    """A connection that may also change our Jarvis/ labels and take mail out of the inbox."""
+
+    allowed = ALLOWED_COMMANDS | {"SELECT", "UID STORE"}
+    opens_with = "SELECT"
+
+    def add_label(self, uids: list[int], label: str) -> None:
+        self._store(uids, "+X-GM-LABELS", f'("{label}")')
+
+    def remove_label(self, uids: list[int], label: str) -> None:
+        self._store(uids, "-X-GM-LABELS", f'("{label}")')
+
+    def archive(self, uids: list[int]) -> None:
+        self._store(uids, "-X-GM-LABELS", r"(\Inbox)")
+
+    def _store(self, uids: list[int], change: str, labels: str) -> None:
+        for batch in _batches(uids):
+            self._send("UID STORE", _uid_set(batch), change, labels)

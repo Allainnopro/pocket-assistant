@@ -111,7 +111,7 @@ def _gmail_trouble(exc: BaseException) -> str | None:
         return "auth_lost"
     if isinstance(exc, GmailBusy):
         return "gmail_busy"
-    if isinstance(exc, PermissionError):  # an OSError, but this is the read-only gate tripping
+    if isinstance(exc, PermissionError):  # an OSError, but this is gmail_imap's command gate tripping
         return None
     if isinstance(exc, ssl.SSLCertVerificationError):  # also an OSError, but not an outage
         return "untrusted"

@@ -1,4 +1,4 @@
-"""Mailbox: the only code that touches IMAP, and it can only read.
+"""The only code that touches IMAP: Mailbox can only read, LabelWriter can also change our labels and archive.
 
 Run: pytest
 """
@@ -11,8 +11,10 @@ from fake_imap import ALL_MAIL, FakeImap, FakeMessage
 
 from assistant import gmail_imap
 from assistant.config import load_config
+from assistant.email_kinds import GMAIL_LABELS, KINDS
 from assistant.errors import AssistantError, ConfigError, GmailAuthError
-from assistant.gmail_imap import Bookmark, GmailBusy, MailRef, MessageGone, open_mailbox, token_fingerprint
+from assistant.gmail_imap import (Bookmark, GmailBusy, MailRef, MessageGone, open_label_writer, open_mailbox,
+                                  token_fingerprint)
 from assistant.vault import save
 
 ROOT = Path(__file__).parent.parent
@@ -323,6 +325,7 @@ def test_only_a_wrong_password_reads_as_a_wrong_password(cfg, fake, answer, rais
     ("UID FETCH", ("1 2", "(X-GM-MSGID)")),
     ("UID FETCH", ("1", "(X-GM-MSGID)", "BODY[]")),
     ("UID FETCH", ("1\0", "(X-GM-MSGID)")),
+    ("UID SEARCH", (b"ALL\r\nX1 UID STORE 1:* +FLAGS (\\Deleted)\r\nX2 EXPUNGE",)),
 ])
 def test_the_gate_refuses_line_breaks_and_odd_fetch_shapes(cfg, fake, command, args):
     box = open_mailbox(cfg)
@@ -330,6 +333,29 @@ def test_the_gate_refuses_line_breaks_and_odd_fetch_shapes(cfg, fake, command, a
     with pytest.raises(PermissionError):
         box._send(command, *args)
     assert len(fake.commands) == sent
+
+
+@pytest.mark.parametrize("opener", [open_mailbox, open_label_writer])
+@pytest.mark.parametrize("tail", [b"", b"\r\nX1 EXPUNGE"])
+@pytest.mark.parametrize("command, before, value, after", [
+    ("LOGIN", (), b"me@gmail.com", ("password",)),
+    ("LIST", (), b'""', ()),
+    ("EXAMINE", (), b"INBOX", ()),
+    ("SELECT", (), b"INBOX", ()),
+    ("UID SEARCH", ("UID",), b"1:*", ()),
+    ("UID FETCH", (), b"5", ("(X-GM-MSGID)",)),
+    ("UID FETCH", ("5",), b"(X-GM-MSGID)", ()),
+    ("UID STORE", (), b"5", ("+X-GM-LABELS", '("Jarvis/Study")')),
+    ("UID STORE", ("5", "+X-GM-LABELS"), b'("Jarvis/Study")', ()),
+])
+def test_the_gate_takes_only_text(cfg, fake, opener, tail, command, before, value, after):
+    fake.may_write = True  # so a SELECT that got through would reach the server, not fail in the fake
+    with opener(cfg) as box:
+        for kind in (bytes, bytearray):  # imaplib sends these as they are: str() would hide a line break
+            sent = list(fake.commands)
+            with pytest.raises(PermissionError):
+                box._send(command, *before, kind(value + tail), *after)
+            assert fake.commands == sent
 
 
 def test_a_label_that_looks_like_a_fetch_field_keeps_its_mail(cfg, fake):
@@ -389,3 +415,62 @@ def test_a_leftover_reply_for_another_email_is_never_taken_for_this_one(cfg, fak
     message = box.get_message(HEX_1)
     assert {"name": "Subject", "value": "Hello"} in message["payload"]["headers"]
 
+
+
+def test_the_writer_adds_and_removes_our_labels_and_archives(cfg, fake):
+    fake.may_write = True
+    with open_label_writer(cfg) as box:
+        box.add_label([5, 6], "Jarvis/Uni admin")
+        box.remove_label([6], "Jarvis/Uni admin")
+        box.archive([5])
+        labels = {r.uid: r.labels for r in box.search("newer_than:31d", 10)}
+    assert f"SELECT {ALL_MAIL}" in fake.commands
+    assert labels[5] == ("Jarvis/Uni admin",) and labels[6] == ("Work",)
+
+
+def test_the_writer_sends_long_lists_in_batches_and_an_empty_one_not_at_all(cfg, fake):
+    fake.may_write = True
+    with open_label_writer(cfg) as box:
+        sent = list(fake.commands)
+        box.add_label([], "Jarvis/Study")
+        box.remove_label([], "Jarvis/Study")
+        box.archive([])
+        assert fake.commands == sent
+        box.archive(list(range(1, gmail_imap.BATCH + 2)))
+    assert [c.count(",") + 1 for c in fake.commands if c.startswith("UID STORE")] == [gmail_imap.BATCH, 1]
+
+
+@pytest.mark.parametrize("command, args", [
+    ("UID STORE", ("5", "+FLAGS", r"(\Deleted)")),
+    ("UID STORE", ("5", "+X-GM-LABELS", r"(\Trash)")),
+    ("UID STORE", ("5", "+X-GM-LABELS", r"(\Spam)")),
+    ("UID STORE", ("5", "+X-GM-LABELS", r"(\Inbox)")),
+    ("UID STORE", ("5", "+X-GM-LABELS", '("Work")')),
+    ("UID STORE", ("5", "-X-GM-LABELS", '("Work")')),
+    ("UID STORE", ("5", "-X-GM-LABELS", r"(\Inbox \Starred)")),
+    ("UID STORE", ("5", "X-GM-LABELS", '("Jarvis/Study")')),  # would replace every label
+    ("UID STORE", ("1:*", "-X-GM-LABELS", r"(\Inbox)")),  # would empty the inbox
+    ("EXPUNGE", ()), ("CLOSE", ()), ("APPEND", ()), ("CREATE", ("Work",)), ("DELETE", ("Work",)),
+    ("UID COPY", ("5", "INBOX")), ("UID MOVE", ("5", "[Gmail]/Trash")),
+])
+def test_the_writer_refuses_every_other_change(cfg, fake, command, args):
+    fake.may_write = True
+    with open_label_writer(cfg) as box:
+        sent = list(fake.commands)
+        with pytest.raises(PermissionError):
+            box._send(command, *args)
+        assert fake.commands == sent
+
+
+@pytest.mark.parametrize("command, args", [
+    ("SELECT", (ALL_MAIL,)), ("UID STORE", ("5", "+X-GM-LABELS", '("Jarvis/Study")'))])
+def test_the_mail_check_still_cannot_write(cfg, fake, command, args):
+    fake.may_write = True
+    with open_mailbox(cfg) as box, pytest.raises(PermissionError):
+        box._send(command, *args)
+
+
+def test_every_kind_but_unsorted_has_its_own_gmail_label():
+    assert set(GMAIL_LABELS) == set(KINDS) - {"unsorted"}
+    assert len(set(GMAIL_LABELS.values())) == 10
+    assert all(name.startswith("Jarvis/") and name.isascii() and "&" not in name for name in GMAIL_LABELS.values())

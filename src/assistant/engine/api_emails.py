@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import imaplib
 import sqlite3
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..email_kinds import GREY, KINDS
-from .api_deps import Authorized, Ctx, Db, fold_text, gmail_link, like, sender_name
+from ..store import Store
+from .api_deps import ApiContext, Authorized, Ctx, Db, fold_text, gmail_link, like, sender_name
 from .api_opportunities import ROW_COLUMNS, OpportunityRow, row_model
+from .jobs import _gmail_trouble
 
 router = APIRouter()
 
@@ -42,6 +47,8 @@ PAGES = {"today": "Today", "opportunities": "Opportunities", "emails": "Emails",
          "settings": "Settings"}
 MAX_EMAILS = 500  # the list is for reading, not for paging through: past this, `truncated` says so
 PER_TYPE = 8
+JUNK_DAYS = 30
+MAX_JUNK = 200  # so the archive request stays under the API's body limit
 
 
 class EmailRow(BaseModel):
@@ -66,6 +73,15 @@ class EmailList(BaseModel):
 class EmailDetail(EmailRow):
     opportunities: list[OpportunityRow]
     gmail_url: str
+
+
+class ArchiveRequest(BaseModel):
+    message_ids: list[str] = Field(min_length=1, max_length=MAX_JUNK)
+
+
+class ArchiveResult(BaseModel):
+    archived: int
+    kept: int  # asked for, but still in the inbox or not seen at all
 
 
 class SearchResult(BaseModel):
@@ -99,6 +115,62 @@ def list_emails(_: Authorized, ctx: Ctx, db: Db, section: Literal["important", "
         {"since": (ctx.clock() - timedelta(days=days)).isoformat(), "urgent_since": urgent_since(ctx.clock),
          "limit": MAX_EMAILS + 1}).fetchall()
     return EmailList(items=[_row(r) for r in rows[:MAX_EMAILS]], truncated=len(rows) > MAX_EMAILS)
+
+
+def _junk_rows(db: Store, ctx: ApiContext) -> list[sqlite3.Row]:
+    """What the database calls junk, newest first. Whether it is still in the inbox only Gmail knows."""
+    # Any other status was never read, so it may ask for something or try to instruct the AI
+    return db.conn.execute(
+        f"""SELECT {MAIL_COLUMNS}, {SIGHTINGS} AS opportunity_count FROM mail_items m
+            WHERE m.received_at >= :since AND {KIND_SQL} IN ('social', 'promo') AND m.status IN ('extracted', 'no_items', 'filtered')
+            AND NOT {URGENT_SQL} AND m.needs_action = 0 AND m.injection_flag = 0 ORDER BY m.received_at DESC""",
+        {"since": (ctx.clock() - timedelta(days=JUNK_DAYS)).isoformat(),
+         "urgent_since": urgent_since(ctx.clock)}).fetchall()
+
+
+@contextmanager
+def _mailbox(connect: Callable | None) -> Iterator:
+    """A Gmail connection for one request. Known trouble is a 503 without the server's text."""
+    if connect is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "This engine isn't connected to Gmail.")
+    try:
+        with connect() as box:
+            yield box
+    except Exception as exc:
+        # a NO counts too: mail may already have left, and a retry reads back the true count
+        if not isinstance(exc, imaplib.IMAP4.error) and _gmail_trouble(exc) is None:
+            raise
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                            "Can't reach Gmail right now. Try again in a minute.") from None
+
+
+def _archivable(box) -> dict:
+    """The inbox's unstarred mail of the junk window, by id. The labels decide, not the search: its index lags."""
+    return {ref.id: ref for ref in box.search("in:inbox newer_than:31d", 5000)
+            if "INBOX" in ref.labels and "STARRED" not in ref.labels}
+
+
+@router.get("/api/emails/junk")
+def list_junk(_: Authorized, ctx: Ctx, db: Db) -> EmailList:
+    with _mailbox(ctx.gmail) as box:
+        there = _archivable(box)
+    rows = [r for r in _junk_rows(db, ctx) if r["message_id"] in there]
+    return EmailList(items=[_row(r) for r in rows[:MAX_JUNK]], truncated=len(rows) > MAX_JUNK)
+
+
+@router.post("/api/emails/archive")
+def archive_junk(body: ArchiveRequest, _: Authorized, ctx: Ctx, db: Db) -> ArchiveResult:
+    """The one place that archives, and only on the owner's request."""
+    wanted = set(body.message_ids)
+    if ctx.label_writer is not None and not wanted <= {r["message_id"] for r in _junk_rows(db, ctx)}:
+        raise HTTPException(status.HTTP_409_CONFLICT, "The junk list changed. Open it again.")
+    with _mailbox(ctx.label_writer) as box:
+        there = _archivable(box)
+        box.archive([ref.uid for i, ref in there.items() if i in wanted])
+        # read back with a search that also finds mail outside the inbox: only what is seen there counts
+        gone = {ref.id for ref in box.search("newer_than:31d", 5000) if "INBOX" not in ref.labels}
+    archived = len(wanted & gone)
+    return ArchiveResult(archived=archived, kept=len(wanted) - archived)
 
 
 @router.get("/api/emails/{message_id}")

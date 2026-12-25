@@ -534,3 +534,9 @@ def test_v14_adds_presence_and_reports_sent(tmp_path):
     with pytest.raises(sqlite3.IntegrityError):
         store.conn.execute("INSERT INTO reports_sent (kind, period, sent_at) VALUES ('daily', '2026-12-02', 'y')")
     store.close()
+
+
+def test_v15_adds_the_gmail_label(tmp_path):
+    store = Store(tmp_path / "a.db")
+    assert store.conn.execute("SELECT gmail_label FROM mail_items").fetchall() == []
+    store.close()

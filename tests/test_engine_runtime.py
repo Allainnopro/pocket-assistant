@@ -69,12 +69,16 @@ def logger(tmp_path):
     stop_logging()  # release engine.log, or Windows can't delete tmp_path
 
 
+def no_label_writer():  # the labelling job treats this as being offline
+    raise ConnectionError("no Gmail in this test")
+
+
 def engine_for(cfg, logger, llm=None):
     bus = EventBus()
     events = bus.subscribe()
     gmail = FakeMailbox([job_alert("a"), job_alert("b")])
     engine = Engine(cfg, clock=FakeClock(NOW), gmail=lambda: gmail, llm=llm or SameReplyLLM(reply([item()])),
-                    bus=bus, log=logger)
+                    bus=bus, log=logger, label_writer=no_label_writer)
     return engine, gmail, events
 
 
@@ -88,7 +92,7 @@ def drain(q):
 def test_one_engine_run_checks_mail_then_extracts_it(tmp_path, logger):
     engine, gmail, events = engine_for(write_config(tmp_path), logger)
     try:
-        assert engine.scheduler.tick() == ["sweep", "check_mail", "extract", "backup", "telegram_alerts", "remote_expiry", "reports", "profile_watch"]
+        assert engine.scheduler.tick() == ["sweep", "check_mail", "extract", "backup", "telegram_alerts", "remote_expiry", "reports", "labels", "profile_watch"]
         assert engine.scheduler.tick() == []
     finally:
         engine.close()
@@ -323,12 +327,14 @@ def test_the_engine_uses_the_password_fingerprint(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime, "Engine", Idle)
     monkeypatch.setattr(runtime, "wait_until_stopped", lambda thread, stop, **kwargs: thread.join(5))
     monkeypatch.setattr(gmail_imap, "open_mailbox", lambda cfg: opened.append(cfg) or "a mailbox")
+    monkeypatch.setattr(gmail_imap, "open_label_writer", lambda cfg: "a writer")
     try:
         run_engine(cfg)
     finally:
         stop_logging()
     assert seen["gmail_token"] is gmail_imap.token_fingerprint  # it notices a new `assistant set-key gmail`
     assert seen["gmail"]() == "a mailbox" and opened == [cfg]
+    assert seen["label_writer"]() == "a writer"
 
 
 def test_quitting_now_flushes_the_log_and_exits_with_130(monkeypatch):
@@ -364,7 +370,7 @@ def test_the_engine_switches_to_a_new_gmail_sign_in(tmp_path, logger):
         return gmail
 
     engine = Engine(write_config(tmp_path), clock=FakeClock(NOW), gmail=factory, llm=SameReplyLLM(reply([])),
-                    bus=EventBus(), log=logger, gmail_token=lambda: saved[0])
+                    bus=EventBus(), log=logger, gmail_token=lambda: saved[0], label_writer=no_label_writer)
     try:
         engine.scheduler.tick()
         saved[0] = b"B"
@@ -395,6 +401,7 @@ def start_engine(cfg, monkeypatch, capsys, **kwargs):
 
     monkeypatch.setattr("assistant.llm.VaultLLM", lambda: SameReplyLLM(reply([])))
     monkeypatch.setattr(gmail_imap, "open_mailbox", lambda cfg: FakeMailbox([]))
+    monkeypatch.setattr(gmail_imap, "open_label_writer", lambda cfg: no_label_writer())
     monkeypatch.setattr(runtime, "wait_until_stopped", until_the_test_says)
     # never the checkout's real app/.launch-password: a dev engine may be running from it
     monkeypatch.setattr(runtime, "DEV_PASSWORD_FILE", cfg.db_path.parent / "app" / ".launch-password")
@@ -554,7 +561,8 @@ def dev_engine(cfg, logger, opened=None):
         opened.append(1)
         raise AssertionError("a dev engine must never open Gmail")
 
-    return Engine(cfg, clock=FakeClock(NOW), gmail=gmail, llm=None, bus=EventBus(), log=logger, dev=True)
+    return Engine(cfg, clock=FakeClock(NOW), gmail=gmail, llm=None, bus=EventBus(), log=logger, dev=True,
+                  label_writer=gmail)
 
 
 def test_dev_engine_registers_no_mail_check_and_no_extraction(tmp_path, logger):
@@ -575,7 +583,7 @@ def test_dev_engine_never_opens_gmail_even_with_a_saved_password(tmp_path, logge
         ran += engine.scheduler.tick()
     finally:
         engine.close()
-    assert opened == [] and "sweep" in ran and not {"check_mail", "extract", "telegram_alerts", "remote_expiry", "reports"} & set(ran)
+    assert opened == [] and "sweep" in ran and not {"check_mail", "extract", "telegram_alerts", "remote_expiry", "reports", "labels"} & set(ran)
 
 
 def test_dev_run_builds_no_vault_llm(tmp_path, monkeypatch):

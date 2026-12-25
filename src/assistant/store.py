@@ -356,6 +356,11 @@ def _v14_presence_reports(conn: sqlite3.Connection) -> None:
     )
 
 
+def _v15_gmail_label(conn: sqlite3.Connection) -> None:
+    """M8 part a: the Jarvis/ label last written to Gmail for each email, NULL when none."""
+    conn.execute("ALTER TABLE mail_items ADD COLUMN gmail_label TEXT")
+
+
 MIGRATIONS: list[Migration] = [
     Migration("v1: drop recipient lists and own sent mail", _v1_drop_recipient_lists),
     Migration("v2: vacuum away the dropped data", _v2_vacuum, transactional=False),
@@ -371,6 +376,7 @@ MIGRATIONS: list[Migration] = [
     Migration("v12: telegram alerts", _v12_telegram_alerts),
     Migration("v13: remote mode", _v13_remote),
     Migration("v14: presence and reports", _v14_presence_reports),
+    Migration("v15: gmail label", _v15_gmail_label),
 ]
 
 BODY_RETENTION_DAYS = 7

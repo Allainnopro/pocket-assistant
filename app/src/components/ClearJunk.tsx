@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { TriangleAlert } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useAuth } from "@/api/auth"
 import { ApiError, unwrap } from "@/api/client"
 import { keys } from "@/api/keys"
@@ -26,6 +26,8 @@ export function ClearJunk() {
   )
 }
 
+const reason = (error: Error) => (error instanceof ApiError && error.message ? error.message : "Couldn't reach the engine")
+
 // Mounted only while the dialog is open: each opening asks Gmail again, with everything ticked.
 function JunkList({ close }: { close: () => void }) {
   const { client } = useAuth()
@@ -34,16 +36,23 @@ function JunkList({ close }: { close: () => void }) {
   const list = useQuery({
     queryKey: keys.junk,
     queryFn: () => unwrap(client.GET("/api/emails/junk")),
-    // each try is a Gmail sign-in, and the list must not change under the owner's ticks
-    staleTime: 0, gcTime: 0, retry: false, refetchOnWindowFocus: false,
+    // each try is a Gmail sign-in, and nothing may change the list under the owner's ticks
+    staleTime: "static", gcTime: 0, retry: false,
+    networkMode: "always", // offline it fails and says so, instead of waiting
   })
+  const shown = useRef(true)
+  useEffect(() => {
+    shown.current = true
+    return () => { shown.current = false }
+  }, [])
   const archive = useMutation({
     mutationFn: (message_ids: string[]) => unwrap(client.POST("/api/emails/archive", { body: { message_ids } })),
+    networkMode: "always", // a paused request would be sent later, after the owner had cancelled
     onSuccess: ({ archived, kept }) => {
-      close()
       if (kept > 0) toast(`Archived ${archived}. ${kept} stayed in your inbox.`, "alert")
       else toast(`Archived ${archived}`)
     },
+    onError: (error) => { if (!shown.current) toast(reason(error), "alert") },
   })
   const items = list.data?.items ?? []
   const ticked = items.map((mail) => mail.message_id).filter((id) => !unticked.has(id))
@@ -73,7 +82,7 @@ function JunkList({ close }: { close: () => void }) {
           {items.map((mail) => (
             <li key={mail.message_id} className="border-t border-line">
               <label className="flex items-center gap-3 px-2 py-2 text-mist-2 has-checked:bg-hover has-checked:text-mist">
-                <input type="checkbox" checked={!unticked.has(mail.message_id)} onChange={() => toggle(mail.message_id)}
+                <input type="checkbox" checked={!unticked.has(mail.message_id)} onChange={() => toggle(mail.message_id)} disabled={archive.isPending}
                        aria-label={mail.subject} aria-describedby={`junk-from-${mail.message_id}`}
                        className="lamp-focus size-4 shrink-0 accent-mist" />
                 <span id={`junk-from-${mail.message_id}`} className="w-32 shrink-0 truncate" title={mail.sender_name}>{mail.sender_name}</span>
@@ -87,14 +96,14 @@ function JunkList({ close }: { close: () => void }) {
       {error && (
         <p role="alert" data-severity="alert" className="flex items-center gap-1.5 text-alert">
           <TriangleAlert className="size-4 shrink-0" aria-hidden />
-          {error instanceof ApiError && error.message ? error.message : "Couldn't reach the engine"}
+          {reason(error)}
         </p>
       )}
       <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={close}>Cancel</Button>
         {items.length > 0 && (
-          <Button disabled={ticked.length === 0 || archive.isPending || !online} onClick={() => archive.mutate(ticked)}>
-            Archive {ticked.length}
+          <Button disabled={ticked.length === 0 || archive.isPending || !online} onClick={() => archive.mutate(ticked, { onSuccess: close })}>
+            {archive.isPending ? "Archiving…" : `Archive ${ticked.length}`}
           </Button>
         )}
       </div>

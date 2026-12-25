@@ -337,6 +337,43 @@ def test_the_engine_uses_the_password_fingerprint(tmp_path, monkeypatch):
     assert seen["label_writer"]() == "a writer"
 
 
+@pytest.mark.parametrize("dev", [False, True])
+def test_the_api_gets_gmail_except_in_dev(tmp_path, monkeypatch, dev):
+    import assistant.engine.api as api_module
+    import assistant.engine.runtime as runtime
+    from assistant import gmail_imap
+
+    made = []
+    real = api_module.create_app
+
+    class Idle:
+        def __init__(self, cfg, **kwargs):
+            self.holder, self.bus = None, kwargs["bus"]
+
+        def run(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("assistant.llm.VaultLLM", lambda: SameReplyLLM(reply([])))
+    monkeypatch.setattr(api_module, "create_app", lambda ctx: made.append(ctx) or real(ctx))
+    monkeypatch.setattr(runtime, "Engine", Idle)
+    monkeypatch.setattr(runtime, "DEV_PASSWORD_FILE", tmp_path / "password")
+    monkeypatch.setattr(runtime, "wait_until_stopped", lambda thread, stop, **kwargs: thread.join(5))
+    monkeypatch.setattr(gmail_imap, "open_mailbox", lambda cfg: "a mailbox")
+    monkeypatch.setattr(gmail_imap, "open_label_writer", lambda cfg: "a writer")
+    try:
+        run_engine(write_config(tmp_path), dev=dev)
+    finally:
+        stop_logging()
+    ctx = made[0]
+    if dev:
+        assert ctx.gmail is None and ctx.label_writer is None
+    else:
+        assert ctx.gmail() == "a mailbox" and ctx.label_writer() == "a writer"
+
+
 def test_quitting_now_flushes_the_log_and_exits_with_130(monkeypatch):
     import assistant.engine.runtime as runtime
 

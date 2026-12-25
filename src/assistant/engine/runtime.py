@@ -224,7 +224,9 @@ def run_engine(cfg: Config, dev: bool = False) -> None:
             if not failed:
                 password = secrets.token_urlsafe(32)  # new at each launch
                 ctx = ApiContext(cfg=cfg, holder=made[0].holder, bus=made[0].bus, launch_password=password,
-                                 stop=stop, dev=dev, llm=llm, spotify=None if dev else _spotify(cfg))
+                                 stop=stop, dev=dev, llm=llm, spotify=None if dev else _spotify(cfg),
+                                 gmail=None if dev else lambda: gmail_imap.open_mailbox(cfg),
+                                 label_writer=None if dev else lambda: gmail_imap.open_label_writer(cfg))
                 server = ApiServer(create_app(ctx), cfg.api.port)
                 port = server.start()
                 if not dev:  # --dev runs on a restored backup: it must not answer the real chat

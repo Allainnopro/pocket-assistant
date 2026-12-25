@@ -415,6 +415,63 @@
         }
       }
     },
+    "/api/emails/junk": {
+      "get": {
+        "summary": "List Junk",
+        "operationId": "list_junk_api_emails_junk_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/emails/archive": {
+      "post": {
+        "summary": "Archive Junk",
+        "description": "The one place that archives, and only on the owner's request.",
+        "operationId": "archive_junk_api_emails_archive_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/emails/{message_id}": {
       "get": {
         "summary": "Email Detail",
@@ -1204,6 +1261,42 @@
           "key_saved"
         ],
         "title": "AnthropicConnection"
+      },
+      "ArchiveRequest": {
+        "properties": {
+          "message_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Message Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message_ids"
+        ],
+        "title": "ArchiveRequest"
+      },
+      "ArchiveResult": {
+        "properties": {
+          "archived": {
+            "type": "integer",
+            "title": "Archived"
+          },
+          "kept": {
+            "type": "integer",
+            "title": "Kept"
+          }
+        },
+        "type": "object",
+        "required": [
+          "archived",
+          "kept"
+        ],
+        "title": "ArchiveResult"
       },
       "Caps": {
         "properties": {

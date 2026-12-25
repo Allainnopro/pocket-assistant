@@ -69,7 +69,8 @@ class Draft:
     facts: dict
 
 
-# A part is one section and its facts; flagged rows are in the section only, so the AI never sees them.
+# A part is one section and its facts. Flagged, dismissed, applied and closed rows are in the section only, so the
+# AI never sees them.
 Part = tuple[BriefingSection, list]
 
 
@@ -82,7 +83,7 @@ def _opportunities(title: str, rows, empty: str, day: date) -> Part:
                           score=r["score"]) for r in rows]
     facts = []
     for r in rows:
-        if r["flagged"]:
+        if r["flagged"] or r["status"] != "active" or (r["deadline"] and r["deadline"] < day.isoformat()):
             continue
         place = ", ".join(x for x in (r["location"], r["mode"]) if x and x != "unknown")
         facts.append(_filled({

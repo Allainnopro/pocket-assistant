@@ -158,6 +158,20 @@ def test_weekly_words(api):
     assert "<b>Deadlines next week</b>\n• Next week · due 2026-11-12 · 70\n  Start early." in message
 
 
+def test_only_open_items_reach_the_ai(api):
+    today = "2026-11-03 05:00:00"
+    seed(api, "Waved off", deadline="2026-11-04", status="dismissed", first_seen_at=today)
+    seed(api, "Sent in", deadline="2026-11-04", status="applied", first_seen_at=today)
+    seed(api, "Closed", deadline="2026-10-31", first_seen_at=today)
+    seed(api, "Still open", deadline="2026-11-20", first_seen_at=today)
+    draft = reports.build("evening", api.store, api.cfg, hcmc(3, "21:30"))
+    [section] = draft.facts["sections"]
+    assert section["title"] == "New today (4)" and [i["title"] for i in section["items"]] == ["Still open"]
+    assert draft.facts["urgent"] is False
+    html = template_html("evening", draft)
+    assert all(title in html for title in ("Waved off", "Sent in", "Closed", "Still open"))
+
+
 @pytest.mark.parametrize("deadline,mail,urgent", [
     ("2026-11-03", None, True),
     ("2026-11-04", None, True),

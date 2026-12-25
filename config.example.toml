@@ -32,7 +32,7 @@ digest_effort = "low"                # low | medium | high | xhigh | max
 monthly_soft_cap_usd = 10.0          # above it, only extraction runs; the digest uses the free template
 daily_cap_usd = 1.5                  # above it, no model calls until tomorrow (catches runaway loops)
 # Each cap must cover one digest's worst case ($0.68 with Opus 5.5), or loading the config fails.
-# That much is only held while the digest call runs; a typical digest costs about $0.05.
+# That much is only held while the digest call runs; a typical digest costs $0.005 to $0.03.
 
 [engine]
 # `assistant engine` checks mail every 2 minutes and extracts it as it arrives.

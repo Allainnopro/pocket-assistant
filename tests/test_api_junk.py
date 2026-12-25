@@ -33,7 +33,8 @@ def server(api, tmp_path, monkeypatch):
     return fake
 
 
-def junk(api, server, n, kind="promo", *, labels=INBOX, when="2026-11-02T01:00:00+00:00", status="extracted", **columns):
+def junk(api, server, n, kind="promo", *, labels=INBOX, when="2026-11-02T01:00:00+00:00", status="extracted",
+         **columns):
     """One sorted email, in the database and in the fake Gmail. Returns its id."""
     message_id = format(FIRST + n, "x")
     mail_at(api, message_id, when=when)
@@ -146,6 +147,29 @@ def test_gmail_trouble_is_a_503_without_the_server_text(api, server, break_it):
     break_it(server)
     for r in (api.client.get("/api/emails/junk", headers=bearer(PASSWORD)), archive(api, [a])):
         assert r.status_code == 503 and r.json() == {"detail": TROUBLE}
+
+
+def test_a_refusal_halfway_is_a_503_and_a_retry_tells_the_truth(api, server, monkeypatch):
+    a, b = junk(api, server, 0), junk(api, server, 1)
+    store = server._store
+
+    def one_then_no(uids, change, labels):
+        monkeypatch.setattr(server, "_store", store)  # only the first STORE fails
+        store(uids.split(",")[0], change, labels)
+        return "NO", [b"secret server text"]
+
+    monkeypatch.setattr(server, "_store", one_then_no)
+    r = archive(api, [a, b])
+    assert r.status_code == 503 and r.json() == {"detail": TROUBLE}
+    assert sorted(INBOX in m.labels for m in server.messages) == [False, True]
+    assert archive(api, [a, b]).json() == {"archived": 2, "kept": 0}
+
+
+def test_a_tripped_gate_is_not_passed_off_as_gmail_trouble(api, server, monkeypatch):
+    a = junk(api, server, 0)
+    monkeypatch.setattr(gmail_imap.LabelWriter, "archive", lambda box, uids: box.add_label(uids, "Other"))
+    with pytest.raises(PermissionError):
+        archive(api, [a])
 
 
 def test_a_dev_engine_refuses_both(api):

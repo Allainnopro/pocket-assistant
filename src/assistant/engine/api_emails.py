@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import imaplib
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -135,7 +136,8 @@ def _mailbox(connect: Callable | None) -> Iterator:
         with connect() as box:
             yield box
     except Exception as exc:
-        if _gmail_trouble(exc) is None:
+        # a NO counts too: mail may already have left, and a retry reads back the true count
+        if not isinstance(exc, imaplib.IMAP4.error) and _gmail_trouble(exc) is None:
             raise
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
                             "Can't reach Gmail right now. Try again in a minute.") from None
